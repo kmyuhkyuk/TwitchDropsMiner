@@ -1132,6 +1132,105 @@ function queueSettingsWrite(settings, appendGame = null) {
     return operation;
 }
 
+const pendingAutoClaimPatches = [];
+
+function displayedAutoClaim() {
+    const policy = state.settings.auto_claim;
+    const displayed = {
+        enabled: policy.enabled,
+        games: Object.assign(Object.create(null), policy.games),
+        campaigns: Object.assign(Object.create(null), policy.campaigns),
+    };
+    for (const patch of pendingAutoClaimPatches) {
+        if (typeof patch.enabled === 'boolean') displayed.enabled = patch.enabled;
+        for (const scope of ['games', 'campaigns']) {
+            for (const [id, value] of Object.entries(patch[scope] || {})) {
+                if (value === null) delete displayed[scope][id];
+                else displayed[scope][id] = value;
+            }
+        }
+    }
+    return displayed;
+}
+
+function updateAutoClaimControl() {
+    const input = document.getElementById('auto-claim-global');
+    if (!input) return;
+    input.disabled = !state.settings.auto_claim;
+    input.checked = input.disabled || displayedAutoClaim().enabled;
+}
+
+function acceptAutoClaimSettings(settings) {
+    const current = state.settings;
+    if (settings.auto_claim && Number.isSafeInteger(settings.auto_claim_revision)
+        && settings.auto_claim_revision >= (current.auto_claim_revision ?? 0)) {
+        return {auto_claim: settings.auto_claim, auto_claim_revision: settings.auto_claim_revision};
+    }
+    return {auto_claim: current.auto_claim, auto_claim_revision: current.auto_claim_revision};
+}
+
+async function saveAutoClaimSettings(scope, id, value) {
+    if (!state.settings.auto_claim) return;
+    const patch = scope === 'global' ? {enabled: value} : {[scope]: {[id]: value}};
+    pendingAutoClaimPatches.push(patch);
+    updateAutoClaimControl();
+    renderInventory();
+
+    const operation = gameWatchWrites.tail.then(async () => {
+        const response = await fetch('/api/settings', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({auto_claim: patch})
+        });
+        if (!response.ok) throw new Error('settings_save_failed');
+        const data = await response.json();
+        const saved = data.settings?.auto_claim;
+        const savedValue = scope === 'global' ? saved?.enabled
+            : saved?.[scope] && Object.hasOwn(saved[scope], id) ? saved[scope][id] : null;
+        if (data.success !== true || !saved || savedValue !== value
+            || !Number.isSafeInteger(data.settings.auto_claim_revision)) {
+            throw new Error('settings_save_failed');
+        }
+        Object.assign(state.settings, acceptAutoClaimSettings(data.settings));
+    });
+    gameWatchWrites.tail = operation.catch(() => {});
+    try {
+        await operation;
+    } catch (_) {
+        reportSettingsError(null, state.translations.gui?.auto_claim?.save_error || 'Could not save claim settings. Try again.');
+    } finally {
+        pendingAutoClaimPatches.splice(pendingAutoClaimPatches.indexOf(patch), 1);
+        updateAutoClaimControl();
+        renderInventory();
+    }
+}
+
+function makeClaimModeSelect(campaign, scope, policy) {
+    const t = state.translations.gui?.auto_claim || {};
+    const isGame = scope === 'games';
+    const id = isGame ? campaign.game_id : campaign.id;
+    const override = Object.hasOwn(policy[scope], id) ? policy[scope][id] : undefined;
+    const gameMode = Object.hasOwn(policy.games, campaign.game_id) ? policy.games[campaign.game_id] : policy.enabled;
+    const inheritedMode = isGame ? policy.enabled : gameMode;
+    const automatic = t.automatic || 'Auto-claim';
+    const manual = t.manual || 'Claim manually';
+    const inherited = (t.inherit || 'Inherit ({mode})').replace('{mode}', () => inheritedMode ? automatic : manual);
+    const name = isGame ? (t.game || 'Game claim mode') : (t.campaign || 'Campaign claim mode');
+    const selectId = `inventory-claim-mode-${scope}-${encodeURIComponent(campaign.id)}`;
+    const select = makeElement('select', {id: selectId, ...(override === undefined ? {title: inherited} : {})});
+    for (const [value, label] of [['inherit', inherited], ['automatic', automatic], ['manual', manual]]) {
+        select.appendChild(makeElement('option', {value}, label));
+    }
+    select.value = override === undefined ? 'inherit' : override ? 'automatic' : 'manual';
+    select.addEventListener('change', () => {
+        const value = select.value === 'inherit' ? null : select.value === 'automatic';
+        saveAutoClaimSettings(scope, id, value);
+    });
+    const label = makeElement('label', {'for': selectId});
+    label.appendChild(makeElement('span', {}, name));
+    label.appendChild(select);
+    return label;
+}
+
 function canAddInventoryGame(campaign) {
     return campaign?.linked === true && typeof campaign.game_name === 'string'
         && campaign.game_name.trim().length > 0
@@ -1174,6 +1273,7 @@ function renderInventory() {
     container.replaceChildren();
 
     const t = state.translations;
+    const claimPolicy = state.settings?.auto_claim && displayedAutoClaim();
     const allCampaigns = Object.values(state.campaigns);
 
     // Apply filters
@@ -1253,7 +1353,9 @@ function renderInventory() {
                 drop.benefits.forEach(benefit => {
                     benefitsList.appendChild(
                         makeElement('div', { class: 'benefit-item' }, '', el => {
-                            el.appendChild(makeImageElement(benefit.image_url, benefit.name, 'benefit-icon'));
+                            if (benefit.image_url) {
+                                el.appendChild(makeImageElement(benefit.image_url, benefit.name, 'benefit-icon'));
+                            }
                             el.appendChild(makeElement('div', { class: 'benefit-info' }, '', el2 => {
                                 el2.appendChild(makeElement('span', { class: 'benefit-name' }, benefit.name));
                                 const labels = t.gui?.inventory?.filters || {};
@@ -1268,8 +1370,22 @@ function renderInventory() {
             dropItem.appendChild(benefitsList);
             dropItem.appendChild(makeDropProgressBar(drop));
             dropItem.appendChild(makeElement('div', {}, `${drop.current_minutes} / ${drop.required_minutes} minutes (${dropPercent(drop)}%)`));
+            if (Number.isInteger(drop.reward_grants)) {
+                const grantsTemplate = t.gui?.inventory?.reward_grants || 'Times earned: {count}';
+                dropItem.appendChild(makeElement('div', { class: 'drop-reward-grants' },
+                    grantsTemplate.replace('{count}', String(drop.reward_grants))));
+            }
             if (drop.is_claimed) {
                 dropItem.appendChild(makeElement('div', {}, `✓ ${claimedText}`));
+            } else if (drop.claim_held) {
+                dropItem.appendChild(makeElement('a', {
+                    id: `inventory-held-${encodeURIComponent(campaign.id)}:${encodeURIComponent(drop.id)}`,
+                    href: 'https://www.twitch.tv/drops/inventory', target: '_blank', rel: 'noopener noreferrer',
+                    class: 'drop-claim-link',
+                }, t.gui?.auto_claim?.held || 'Ready to claim on Twitch'));
+            } else if (drop.waiting_for_claim) {
+                dropItem.appendChild(makeElement('div', {class: 'drop-policy-status'},
+                    t.gui?.auto_claim?.waiting || 'Waiting for a prerequisite to be claimed'));
             } else if (policyStatus) {
                 dropItem.appendChild(makeElement('div', { class: 'drop-policy-status' }, policyStatus));
             }
@@ -1356,6 +1472,12 @@ function renderInventory() {
         const content = makeElement('div', { class: 'campaign-content', id: contentId });
         content.hidden = !expanded;
         content.appendChild(campaignInfo);
+        if (claimPolicy && typeof campaign.game_id === 'string') {
+            const modes = makeElement('div', {class: 'campaign-claim-modes'});
+            modes.appendChild(makeClaimModeSelect(campaign, 'games', claimPolicy));
+            modes.appendChild(makeClaimModeSelect(campaign, 'campaigns', claimPolicy));
+            content.appendChild(modes);
+        }
         content.appendChild(dropsEl);
         toggle.addEventListener('click', () => {
             const open = toggle.getAttribute('aria-expanded') !== 'true';
@@ -1373,10 +1495,11 @@ function renderInventory() {
         columns[index % columnCount].appendChild(card);
     });
     if (focusedId) {
-        const prefix = ['inventory-add-', 'inventory-link-', 'inventory-campaign-']
+        const prefix = ['inventory-add-', 'inventory-link-', 'inventory-campaign-',
+            'inventory-claim-mode-games-', 'inventory-claim-mode-campaigns-', 'inventory-held-']
             .find(value => focusedId.startsWith(value));
         const target = document.getElementById(focusedId)
-            || (prefix ? document.getElementById('inventory-toggle-' + focusedId.slice(prefix.length)) : null);
+            || (prefix ? document.getElementById('inventory-toggle-' + focusedId.slice(prefix.length).split(':')[0]) : null);
         target?.focus({ preventScroll: true });
     }
 }
@@ -1412,6 +1535,46 @@ function updateLoginStatus(data) {
     globalThis.browserLoginPanel?.updateLogin(data);
 }
 
+function reconcileNotificationEvents(settings) {
+    // A full settings update or POST response can arrive after a newer save.
+    const revision = state.settings.notification_events_revision ?? -1;
+    if ((settings.notification_events_revision ?? -1) < revision) {
+        return {
+            ...settings,
+            notification_events: state.settings.notification_events,
+            notification_events_revision: revision,
+        };
+    }
+    return settings;
+}
+
+function renderNotificationEvents() {
+    const events = state.settings.notification_events;
+    const drop = document.getElementById('notify-drop_claimed');
+    const release = document.getElementById('notify-new_release');
+    if (drop && !drop.disabled) drop.checked = events?.drop_claimed !== false;
+    if (release && !release.disabled) release.checked = events?.new_release === true;
+}
+
+function reconcileMiningOptIns(settings, authoritative, changedFields) {
+    const revision = state.settings.mining_opt_ins_revision ?? -1;
+    const incoming = settings.mining_opt_ins_revision;
+    const keys = ['allow_unlinked_campaigns', 'prefer_followed_channels'];
+    if (Number.isSafeInteger(incoming) && incoming >= 0 && incoming >= revision
+        && keys.every(key => typeof settings[key] === 'boolean')) {
+        return settings;
+    }
+    const next = {...settings, mining_opt_ins_revision: state.settings.mining_opt_ins_revision};
+    for (const key of keys) {
+        // Older servers did not attach a revision. Trust only their explicit writes
+        // and complete settings updates until a versioned snapshot arrives.
+        const acceptLegacy = revision < 0 && incoming === undefined
+            && (authoritative || changedFields.includes(key)) && typeof settings[key] === 'boolean';
+        if (!acceptLegacy) next[key] = state.settings[key];
+    }
+    return next;
+}
+
 function updateSettingsUI(settings, authoritative = false, changedFields = []) {
     // Initial loads/socket updates own the watch list; unrelated partial-save replies do not.
     if (!authoritative && Array.isArray(state.settings.games_to_watch)) {
@@ -1427,9 +1590,17 @@ function updateSettingsUI(settings, authoritative = false, changedFields = []) {
     if (!authoritative && !changedFields.includes('mining_benefits') && state.settings.mining_benefits) {
         settings = {...settings, mining_benefits: state.settings.mining_benefits};
     }
-    state.settings = settings;
+    settings = reconcileMiningOptIns(settings, authoritative, changedFields);
+    if (settings.auto_claim || state.settings.auto_claim) {
+        settings = {...settings, ...acceptAutoClaimSettings(settings)};
+    }
+    state.settings = reconcileNotificationEvents(settings);
+    if (state.settings.auto_claim) updateAutoClaimControl();
     const allowUnlinked = document.getElementById('allow-unlinked-campaigns');
-    if (allowUnlinked) allowUnlinked.checked = settings.allow_unlinked_campaigns === true;
+    if (allowUnlinked && !allowUnlinked.disabled) allowUnlinked.checked = settings.allow_unlinked_campaigns === true;
+    const preferFollowed = document.getElementById('prefer-followed-channels');
+    if (preferFollowed && !preferFollowed.disabled) preferFollowed.checked = settings.prefer_followed_channels === true;
+    renderNotificationEvents();
     document.getElementById('dark-mode').checked = settings.dark_mode || false;
     document.getElementById('priority-list-only').checked = settings.priority_list_only !== false;
     applyInventoryViewMode(settings.inventory_list_view || false);
@@ -1533,6 +1704,7 @@ function updateSettingsUI(settings, authoritative = false, changedFields = []) {
 
     // Re-render inventory to apply filters
     renderInventory();
+    renderWantedOrderInfo();
 }
 
 function updateManualModeUI(manualModeInfo) {
@@ -2573,12 +2745,23 @@ async function onMiningHoursChange() {
 }
 
 async function saveSettings() {
+    function readBoundedInteger(id) {
+        const input = document.getElementById(id);
+        const value = Number(input.value);
+        if (input.value === '' || !Number.isFinite(value)) return null;
+
+        const bounded = Math.min(Math.max(Math.trunc(value), Number(input.min)), Number(input.max));
+        const normalized = String(bounded);
+        if (input.value !== normalized) input.value = normalized;
+        return bounded;
+    }
+
     const settings = {
         dark_mode: document.getElementById('dark-mode').checked,
         inventory_list_view: state.settings.inventory_list_view === true,
         language: document.getElementById('language').value,
-        connection_quality: parseInt(document.getElementById('connection-quality').value),
-        minimum_refresh_interval_minutes: parseInt(document.getElementById('minimum-refresh-interval').value),
+        connection_quality: readBoundedInteger('connection-quality'),
+        minimum_refresh_interval_minutes: readBoundedInteger('minimum-refresh-interval'),
         games_to_watch: state.settings.games_to_watch || [],
         drop_name_blacklist: parseDropNameBlacklist(
             document.getElementById('drop-name-blacklist')?.value
@@ -2654,12 +2837,11 @@ async function onPriorityModeChange() {
     }
 }
 
-async function onUnlinkedMiningChange() {
-    const input = document.getElementById('allow-unlinked-campaigns');
-    const error = document.getElementById('allow-unlinked-error');
+// Save one opt-in checkbox alone; a failure restores the confirmed value and shows `message`.
+async function saveBooleanSetting(key, inputId, errorId, message) {
+    const input = document.getElementById(inputId);
+    const error = document.getElementById(errorId);
     const requested = input.checked;
-    const message = state.translations.gui?.settings?.allow_unlinked_campaigns_save_error ||
-        'Could not save the account-link mining option. Please try again.';
     input.disabled = true;
     error.hidden = true;
     error.textContent = '';
@@ -2667,18 +2849,69 @@ async function onUnlinkedMiningChange() {
         const response = await fetch('/api/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ allow_unlinked_campaigns: requested })
+            body: JSON.stringify({ [key]: requested })
         });
         if (!response.ok) throw new Error(message);
         const data = await response.json();
-        if (data.success !== true || data.settings?.allow_unlinked_campaigns !== requested) throw new Error(message);
-        updateSettingsUI(data.settings);
+        if (data.success !== true || data.settings?.[key] !== requested) throw new Error(message);
+        updateSettingsUI({
+            ...state.settings,
+            allow_unlinked_campaigns: data.settings.allow_unlinked_campaigns,
+            prefer_followed_channels: data.settings.prefer_followed_channels,
+            mining_opt_ins_revision: data.settings.mining_opt_ins_revision,
+        }, false, [key]);
     } catch (failure) {
-        input.checked = state.settings.allow_unlinked_campaigns === true;
         reportSettingsError(error, message);
         error.hidden = false;
     } finally {
         input.disabled = false;
+        input.checked = state.settings[key] === true;
+    }
+}
+
+function onUnlinkedMiningChange() {
+    return saveBooleanSetting('allow_unlinked_campaigns', 'allow-unlinked-campaigns', 'allow-unlinked-error',
+        state.translations.gui?.settings?.allow_unlinked_campaigns_save_error ||
+        'Could not save the account-link mining option. Please try again.');
+}
+
+function onPreferFollowedChange() {
+    return saveBooleanSetting('prefer_followed_channels', 'prefer-followed-channels', 'prefer-followed-error',
+        state.translations.gui?.settings?.prefer_followed_channels_save_error ||
+        'Could not save the followed channels option. Please try again.');
+}
+
+async function onNotificationEventChange(event) {
+    const input = event.target;
+    const requested = input.checked;
+    const error = document.getElementById('notification-events-error');
+    const message = state.translations.gui?.settings?.notification_events?.save_error ||
+        'Could not save notification choices. Please try again.';
+    input.disabled = true;
+    error.hidden = true;
+    error.textContent = '';
+    try {
+        const response = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ notification_events: { [input.value]: requested } })
+        });
+        if (!response.ok) throw new Error(message);
+        const data = await response.json();
+        if (data.success !== true || data.settings?.notification_events?.[input.value] !== requested) {
+            throw new Error(message);
+        }
+        state.settings = reconcileNotificationEvents({
+            ...state.settings,
+            notification_events: data.settings.notification_events,
+            notification_events_revision: data.settings.notification_events_revision,
+        });
+    } catch (failure) {
+        reportSettingsError(error, message);
+        error.hidden = false;
+    } finally {
+        input.disabled = false;
+        renderNotificationEvents();
     }
 }
 
@@ -2816,6 +3049,12 @@ function applyTranslations(t) {
         if (allowUnlinkedWarning) allowUnlinkedWarning.textContent = t.gui.settings.allow_unlinked_campaigns_warning;
         const allowUnlinkedError = document.getElementById('allow-unlinked-error');
         if (allowUnlinkedError && !allowUnlinkedError.hidden) allowUnlinkedError.textContent = t.gui.settings.allow_unlinked_campaigns_save_error;
+        const preferFollowedLabel = document.getElementById('prefer-followed-label');
+        if (preferFollowedLabel) preferFollowedLabel.textContent = t.gui.settings.prefer_followed_channels;
+        const preferFollowedHelp = document.getElementById('prefer-followed-help');
+        if (preferFollowedHelp) preferFollowedHelp.textContent = t.gui.settings.prefer_followed_channels_help;
+        const preferFollowedError = document.getElementById('prefer-followed-error');
+        if (preferFollowedError && !preferFollowedError.hidden) preferFollowedError.textContent = t.gui.settings.prefer_followed_channels_save_error;
         if (typeof renderRewardPriority === 'function') renderRewardPriority();
 
         const dropBlacklistHeader = document.getElementById('settings-drop-blacklist-header');
@@ -2882,6 +3121,11 @@ function applyTranslations(t) {
         const hoursEndLabel = document.getElementById('settings-hours-end-label');
         if (hoursEndLabel && t.gui.settings.mining_hours_end) hoursEndLabel.textContent = t.gui.settings.mining_hours_end + ' ';
 
+        const autoClaimLabel = document.getElementById('auto-claim-global-label');
+        const autoClaimHelp = document.getElementById('auto-claim-global-help');
+        if (autoClaimLabel && t.gui.auto_claim?.global) autoClaimLabel.textContent = t.gui.auto_claim.global;
+        if (autoClaimHelp && t.gui.auto_claim?.global_help) autoClaimHelp.textContent = t.gui.auto_claim.global_help;
+
         const gamesHelp = document.getElementById('settings-games-help');
         if (gamesHelp) gamesHelp.textContent = t.gui.settings.games_help;
 
@@ -2918,6 +3162,18 @@ function applyTranslations(t) {
         for (const id of ['inventory-reload-label', 'games-reload-label']) {
             const label = document.getElementById(id);
             if (label) label.textContent = t.gui.settings.reload_campaigns;
+        }
+
+        const eventsTrans = t.gui?.settings?.notification_events;
+        if (eventsTrans) {
+            const labels = {
+                'settings-notification-events-header': 'header', 'settings-notification-events-help': 'help',
+                'settings-notify-drop-claimed-label': 'drop_claimed', 'settings-notify-new-release-label': 'new_release'
+            };
+            for (const [id, key] of Object.entries(labels)) {
+                const element = document.getElementById(id);
+                if (element) element.textContent = eventsTrans[key];
+            }
         }
 
         const discordTrans = t.gui?.settings?.discord;
@@ -3350,10 +3606,16 @@ document.addEventListener('DOMContentLoaded', () => {
     ['mining-hours-always', 'mining-hours-range', 'mining-hours-start', 'mining-hours-end']
         .forEach(id => document.getElementById(id).addEventListener('change', onMiningHoursChange));
     document.getElementById('drop-name-blacklist').addEventListener('change', saveSettings);
+    document.getElementById('auto-claim-global')?.addEventListener('change', event =>
+        saveAutoClaimSettings('global', null, event.target.checked));
     document.getElementById('allow-unlinked-campaigns').addEventListener('change', onUnlinkedMiningChange);
+    document.getElementById('prefer-followed-channels').addEventListener('change', onPreferFollowedChange);
+    document.querySelectorAll('.notification-event')
+        .forEach(input => input.addEventListener('change', onNotificationEventChange));
     // Proxy uses a manual "Set Proxy" button instead of auto-save
     document.getElementById('set-proxy-btn').addEventListener('click', saveProxy);
     document.getElementById('wanted-order-reset')?.addEventListener('click', () => saveWantedOrder([]));
+    document.getElementById('wanted-order-info-btn')?.addEventListener('click', toggleWantedOrderInfo);
     document.getElementById('verify-proxy-btn').addEventListener('click', verifyProxy);
     document.getElementById('test-discord-btn').addEventListener('click', () => updateDiscordSettings('test'));
     document.getElementById('save-discord-btn').addEventListener('click', () => updateDiscordSettings('save'));
@@ -3481,6 +3743,40 @@ function updateGameOrder(info) {
         reset.hidden = !gameOrder.active;
         reset.disabled = wantedOrderBusy;
     }
+    renderWantedOrderInfo();
+}
+
+// The ⓘ panel names the rules the server sorts the queue by (stream_selector.py).
+function renderWantedOrderInfo() {
+    const button = document.getElementById('wanted-order-info-btn');
+    const panel = document.getElementById('wanted-order-info');
+    if (button) {
+        const label = wantedText('order_info', 'Why is the queue in this order?');
+        button.title = label;
+        button.setAttribute('aria-label', label);
+    }
+    if (!panel) return;
+    const settings = state.settings || {};
+    const lines = [];
+    if (gameOrder.active) {
+        lines.push(wantedText('order_temporary', 'Games in the temporary order come first. Other games use the rules below.'));
+    }
+    lines.push(Array.isArray(settings.reward_priority) && settings.reward_priority.length
+        ? wantedText('order_reward_types', 'Games in your Mining list are sorted by reward type, then by the earliest deadline for that type, then by saved list order. Change this in Settings → Mining → Reward types.')
+        : wantedText('order_mining_list', 'Games in your Mining list follow its saved order.'));
+    if (settings.priority_list_only === false) {
+        lines.push(wantedText('order_fallback', 'Other eligible games are placed after Mining list games in the default order.'));
+    }
+    panel.replaceChildren(...lines.map(text => makeElement('p', {}, text)));
+}
+
+function toggleWantedOrderInfo() {
+    const button = document.getElementById('wanted-order-info-btn');
+    const panel = document.getElementById('wanted-order-info');
+    if (!button || !panel) return;
+    panel.hidden = !panel.hidden;
+    button.setAttribute('aria-expanded', String(!panel.hidden));
+    renderWantedOrderInfo();
 }
 
 function setWantedOrderError(visible) {

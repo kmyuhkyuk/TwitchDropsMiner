@@ -34,6 +34,18 @@
         "no_connection": "Twitch'e bağlanılamıyor. {seconds} saniye içinde tekrar deneniyor..."
     },
     "gui": {
+        "auto_claim": {
+            "global": "Ödülleri otomatik olarak al",
+            "global_help": "Bu seçenek kapalıyken kazanılan ödülleri Twitch'te elle alabilirsin. Oyuna ve kampanyaya özel ayarlar geçerli kalır.",
+            "game": "Oyun için ödül alma modu",
+            "campaign": "Kampanya için ödül alma modu",
+            "inherit": "Üst ayarı kullan ({mode})",
+            "automatic": "Otomatik al",
+            "manual": "Elle al",
+            "held": "Twitch'te alınmaya hazır",
+            "waiting": "Ön koşul olan ödülün alınması bekleniyor",
+            "save_error": "Ödül alma ayarları kaydedilemedi. Tekrar dene."
+        },
         "auth": {
             "title": "Panel parolası",
             "help": "Paneli tek bir parolayla koruyun. Parolayı değiştirmek diğer oturumları kapatır. Korumayı devre dışı bırakmak parolayı siler.",
@@ -151,6 +163,7 @@
             "ignored_keyword_reason": "Anahtar kelime nedeniyle yoksayıldı: {keyword}",
             "ignored_precondition_reason": "{drop} drop'una bağlı olduğu için yoksayıldı",
             "skipped_branch_reason": "Madenciliği yapılabilir hiçbir ödül bu drop'a bağlı olmadığı için atlandı.",
+            "reward_grants": "Kazanılma sayısı: {count}",
             "filters": {
                 "active": "Aktif",
                 "not_linked": "Bağlı Değil",
@@ -250,6 +263,9 @@
             "allow_unlinked_campaigns": "Bağlı Değil olarak bildirilen kampanyaların kazılmasına izin ver",
             "allow_unlinked_campaigns_warning": "Uyarı: Bu yalnızca TDM’nin hesap bağlantısı kontrolünü atlar. Hesapları bağlamaz; Twitch ilerlemesini, ödül talebini veya oyun içi ödülleri garanti etmez. TDM tahmini dakikalar gösterebilir. Twitch Drops envanterini kontrol edin ve ödülleri almak için doğru oyun hesabını bağlayın.",
             "allow_unlinked_campaigns_save_error": "Hesap bağlantısı kazım seçeneği kaydedilemedi. Lütfen tekrar deneyin.",
+            "prefer_followed_channels": "Takip ettiğim kanalları tercih et",
+            "prefer_followed_channels_help": "Canlı kanalların önceliği ve sunduğu droplar aynıysa Twitch'te takip ettiğin kanallara öncelik ver.",
+            "prefer_followed_channels_save_error": "Takip edilen kanallar seçeneği kaydedilemedi. Lütfen tekrar dene.",
             "dump_diagnostics": "Tanılama verilerini kaydet",
             "diagnostics_help": "Kimlik bilgileri kaldırılmış madenci durumunu ve temizlenmiş son API yanıtlarını bağlı veri birimindeki data/diagnostics klasörüne kaydeder.",
             "diagnostics_saving": "Tanılama verileri kaydediliyor…",
@@ -264,6 +280,13 @@
             "mining_hours_end": "Bitiş",
             "mining_hours_save_error": "Madencilik saatleri kaydedilemedi. Tekrar deneyin.",
             "proxy_save_error": "Proxy kaydedilemedi. Parolasını yeniden girip tekrar deneyin.",
+            "notification_events": {
+                "header": "Şunlar için bildir",
+                "help": "Aşağıda biri ayarlandığında Discord ve Telegram için geçerlidir.",
+                "drop_claimed": "Alınan droplar",
+                "new_release": "Yeni TwitchDropsMiner sürümleri (6 saatte bir kontrol edilir)",
+                "save_error": "Bildirim seçimleri kaydedilemedi. Lütfen tekrar deneyin."
+            },
             "discord": {
                 "name": "Discord Bildirimleri",
                 "description": "Drop talep ettiğinde Discord'da bildirim al.",
@@ -353,7 +376,12 @@
             "drag_hint": "Sırayı yeniden başlatmaya kadar değiştirmek için oyunları sürükleyin (dokunmatik ekranlarda önce basılı tutun). Ayarlar’daki madencilik listesi varsayılan olarak kalır.",
             "temporary": "Yeniden başlatmaya kadar geçici sıra.",
             "reset": "Madencilik listesi sırasına sıfırla",
-            "save_error": "Kuyruk sırası değiştirilemedi. Lütfen tekrar deneyin."
+            "save_error": "Kuyruk sırası değiştirilemedi. Lütfen tekrar deneyin.",
+            "order_info": "Kuyruk neden bu sırada?",
+            "order_mining_list": "Madencilik listenizdeki oyunlar listenin kayıtlı sırasını izler.",
+            "order_reward_types": "Madencilik listenizdeki oyunlar önce ödül türüne, sonra o tür için en yakın son tarihe ve son olarak listenin kayıtlı sırasına göre sıralanır. Bunu Ayarlar → Madencilik → Ödül türleri bölümünden değiştirebilirsiniz.",
+            "order_fallback": "Varsayılan sıralamada diğer uygun oyunlar madencilik listesindeki oyunlardan sonra gelir.",
+            "order_temporary": "Geçici sıralamaya alınan oyunlar önce gelir. Diğer oyunlar aşağıdaki kurallara göre sıralanır."
         },
         "history": {
             "title": "Drop Geçmişi",

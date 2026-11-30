@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import cached_property
 from itertools import chain
 from typing import TYPE_CHECKING
@@ -27,6 +27,8 @@ logger = logging.getLogger("TwitchDrops")
 
 
 class DropsCampaign:
+    drop_type: type[TimedDrop] = TimedDrop
+
     def __init__(self, twitch: Twitch, data: JsonType, claimed_benefits: dict[str, datetime]):
         self._twitch: Twitch = twitch
         # Shared progress updates can affect every eligible sibling drop.
@@ -49,13 +51,22 @@ class DropsCampaign:
             else []
         )
         self.timed_drops: dict[str, TimedDrop] = {
-            drop_data["id"]: TimedDrop(self, drop_data, claimed_benefits)
+            drop_data["id"]: self.drop_type(self, drop_data, claimed_benefits)
             for drop_data in data["timeBasedDrops"]
         }
         self._drop_ignore_cache_key: (
             tuple[tuple[str, ...], tuple[tuple[str, bool], ...]] | None
         ) = None
         self._drop_ignore_cache: DropIgnoreEvaluation | None = None
+
+    @property
+    def skips_drops_flag(self) -> bool:
+        """Whether progress does not need the channel's drops-enabled flag."""
+        return self.game.is_special()
+
+    def can_progress_on(self, channel: Channel) -> bool:
+        """Whether this campaign progresses on the channel given its drops-enabled flag."""
+        return self.skips_drops_flag or channel.drops_enabled
 
     def __repr__(self) -> str:
         return f"Campaign({self.game!s}, {self.name}, {self.claimed_drops}/{self.total_drops})"
@@ -114,15 +125,15 @@ class DropsCampaign:
 
     @property
     def active(self) -> bool:
-        return self._valid and self.starts_at <= datetime.now(timezone.utc) < self.ends_at
+        return self._valid and self.starts_at <= datetime.now(UTC) < self.ends_at
 
     @property
     def upcoming(self) -> bool:
-        return self._valid and datetime.now(timezone.utc) < self.starts_at
+        return self._valid and datetime.now(UTC) < self.starts_at
 
     @property
     def expired(self) -> bool:
-        return not self._valid or self.ends_at <= datetime.now(timezone.utc)
+        return not self._valid or self.ends_at <= datetime.now(UTC)
 
     @property
     def total_drops(self) -> int:
@@ -270,7 +281,7 @@ class DropsCampaign:
         return (
             self.eligible
             and self._valid
-            and self.ends_at > datetime.now(timezone.utc)
+            and self.ends_at > datetime.now(UTC)
             and self.starts_at < stamp
             and any(drop._can_earn_within(stamp) for drop in self.drops)
         )

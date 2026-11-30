@@ -19,6 +19,7 @@ from src.auth.browser_session import BrowserIdentity, BrowserSession
 from src.auth.server_seed import SDKCookie, ServerSeed
 from src.auth.session_bundle import PrivateSessionFile, SessionBundle, SessionError
 from src.config import GQL_OPERATIONS, ClientType
+from src.config.constants import gql_dispatch_guard
 from src.exceptions import ExitRequest, LoginException
 
 
@@ -87,6 +88,9 @@ class SessionTransport:
         self.diagnostics = diagnostics
         self._http: aiohttp.ClientSession | None = None
 
+    def proxy_url(self) -> str | None:
+        return self.proxy() if callable(self.proxy) else self.proxy
+
     async def request(self, method: str, url: str, *, headers: dict[str, str], body: Any = None) -> Any:
         if (method, url) not in {
             ("GET", BrowserSession.VALIDATE_URL), ("POST", BrowserSession.GQL_URL),
@@ -98,7 +102,7 @@ class SessionTransport:
             )
         try:
             async with self._http.request(
-                method, url, headers=headers, json=body, proxy=self.proxy() if callable(self.proxy) else self.proxy, allow_redirects=False,
+                method, url, headers=headers, json=body, proxy=self.proxy_url(), allow_redirects=False,
             ) as response:
                 if response.status != 200 and self.diagnostics is not None:
                     self.diagnostics.record_http(method, url, response.status, operations=body)
@@ -490,9 +494,10 @@ class ImportedSession:
         if self._stopping:
             raise ExitRequest()
 
-    async def gql(self, operations: Any) -> Any:
+    async def gql(self, operations: Any, *, single_attempt: bool = False) -> Any:
         if self._login is None:
             raise SessionError("AUTH")
+        check_dispatch = gql_dispatch_guard(operations)
         batch = isinstance(operations, list)
         pending = list(range(len(operations))) if batch else [0]
         results: list[Any] = [None] * len(pending)
@@ -509,6 +514,8 @@ class ImportedSession:
                 assert self._bundle is not None
                 if self._bundle.expires_at <= self._clock() or self._rejected:
                     continue
+                if check_dispatch is not None:
+                    check_dispatch()
                 body = [operations[index] for index in pending] if batch else operations
                 try:
                     response = await self._transport.request(
@@ -518,7 +525,7 @@ class ImportedSession:
                     if self._stopping:
                         raise ExitRequest() from None
                     candidates = body if batch else [body]
-                    if retries >= len(self._RETRY_DELAYS) or not all(self._safe_read(op) for op in candidates):
+                    if single_attempt or retries >= len(self._RETRY_DELAYS) or not all(self._safe_read(op) for op in candidates):
                         raise
                     delay = self._RETRY_DELAYS[retries]
                     retries += 1
@@ -527,6 +534,8 @@ class ImportedSession:
                     if error.code != "AUTH":
                         raise
                     self._rejected = True
+                    if single_attempt:
+                        raise
                     continue
                 else:
                     rows = response if batch else [response]
@@ -541,6 +550,8 @@ class ImportedSession:
                             results[index] = row
                     if rejected:
                         self._rejected = True
+                        if single_attempt:
+                            raise SessionError("AUTH")
                     pending = rejected
             if delay is not None:
                 # Renewal/admission changes and stop must not wait behind this delay.

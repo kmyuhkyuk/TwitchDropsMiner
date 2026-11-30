@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import aiohttp
+
+from src.version import __version__
 
 
 if TYPE_CHECKING:
@@ -134,6 +135,23 @@ class DiscordNotifier:
             logger.warning("Failed to send Discord notification")
             return False
 
+    async def notify_new_release(self, version: str, url: str) -> bool:
+        """Send an embed notification when a newer application version is published."""
+        if not self.enabled:
+            return False
+
+        embed = {
+            "title": "🚀 New TwitchDropsMiner version!",
+            "url": url,
+            "color": EMBED_COLOR,
+            "fields": [
+                {"name": "Version", "value": version, "inline": True},
+                {"name": "Installed", "value": __version__, "inline": True},
+            ],
+            "footer": {"text": "TwitchDropsMiner Bot"},
+        }
+        return await self._send_embed(embed)
+
     async def test_connection(self) -> bool:
         """
         Test Discord webhook connection.
@@ -184,7 +202,7 @@ class DiscordNotifier:
                     return True
                 logger.warning("Discord notification rejected")
                 return False
-        except asyncio.TimeoutError:
+        except TimeoutError:
             if self.diagnostics is not None:
                 self.diagnostics.record("discord", outcome="timeout")
             logger.warning("Discord notification timeout")

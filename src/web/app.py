@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
@@ -14,11 +14,16 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 
 from src.config.paths import DATA_DIR
 from src.config.reward_priority import RewardPriority
-from src.config.settings import InventoryFilterSettings, MiningHoursSettings
+from src.config.settings import (
+    CONNECTION_QUALITY_RANGE,
+    REFRESH_INTERVAL_MINUTES_RANGE,
+    InventoryFilterSettings,
+    MiningHoursSettings,
+)
 from src.services.game_order import TemporaryGameOrder
 from src.version import __version__
 from src.web.auth import AuthAPI, AuthMiddleware, AuthSocketServer, WebAuth
@@ -82,15 +87,21 @@ class ChannelSelectRequest(BaseModel):
 
 class SettingsUpdate(BaseModel):
     allow_unlinked_campaigns: StrictBool | None = None
+    auto_claim: dict | None = None
     games_to_watch: list[str] | None = None
     drop_name_blacklist: list[str] | None = None
     dark_mode: bool | None = None
     language: str | None = None
     priority_list_only: bool | None = None
+    prefer_followed_channels: StrictBool | None = None
     reward_priority: list[str] | None = None
     proxy: str | None = None
-    connection_quality: int | None = None
-    minimum_refresh_interval_minutes: int | None = None
+    connection_quality: StrictInt | None = Field(
+        default=None, ge=CONNECTION_QUALITY_RANGE[0], le=CONNECTION_QUALITY_RANGE[1]
+    )
+    minimum_refresh_interval_minutes: StrictInt | None = Field(
+        default=None, ge=REFRESH_INTERVAL_MINUTES_RANGE[0], le=REFRESH_INTERVAL_MINUTES_RANGE[1]
+    )
     discord_webhook_url: str | None = None
     discord_remove_webhook: StrictBool | None = None
     telegram_bot_token: str | None = None
@@ -99,6 +110,7 @@ class SettingsUpdate(BaseModel):
     inventory_list_view: bool | None = None
     mining_benefits: dict[str, bool] | None = None
     mining_hours: dict | None = None
+    notification_events: dict[str, StrictBool] | None = None
 
     @field_validator("reward_priority")
     @classmethod
@@ -298,7 +310,9 @@ async def verify_proxy(request: ProxyVerifyRequest):
         # Test connection to Twitch
         async with (
             aiohttp.ClientSession() as session,
-            session.get("https://www.twitch.tv", proxy=proxy_url, timeout=10) as response,
+            session.get(
+                "https://www.twitch.tv", proxy=proxy_url, timeout=aiohttp.ClientTimeout(total=10)
+            ) as response,
         ):
             if twitch_client is not None:
                 twitch_client.diagnostics.record_http("GET", "https://www.twitch.tv", response.status)
@@ -389,53 +403,21 @@ async def test_telegram(request: TelegramTestRequest):
     except Exception:
         # Exception text can contain the bot API URL, which embeds the token.
         return {"success": False, "message": "Telegram connection failed."}
+
+
 @app.get("/api/version")
 async def get_version():
     """Get current application version and check for updates"""
-    import aiohttp
+    from src.services.release_service import ReleaseService
 
-    from src.version import __version__
-
-    current_version = __version__
-    latest_version = None
-    update_available = False
-    download_url = None
-
-    try:
-        # Check GitHub API for latest release
-        async with (
-            aiohttp.ClientSession() as session,
-            session.get(
-                "https://api.github.com/repos/rangermix/TwitchDropsMiner/releases/latest", timeout=5
-            ) as response,
-        ):
-            if response.status == 200:
-                data = await response.json()
-                if twitch_client is not None:
-                    twitch_client.diagnostics.record_http(
-                        "GET", "https://api.github.com/repos/rangermix/TwitchDropsMiner/releases/latest",
-                        response.status, payload=data,
-                    )
-                latest_version = data.get("tag_name", "").lstrip("v")
-                download_url = data.get("html_url")
-
-                # Compare versions (simple string comparison works for semantic versioning)
-                if latest_version and latest_version > current_version:
-                    update_available = True
-            elif twitch_client is not None:
-                twitch_client.diagnostics.record_http(
-                    "GET", "https://api.github.com/repos/rangermix/TwitchDropsMiner/releases/latest", response.status,
-                )
-    except Exception as e:
-        if twitch_client is not None:
-            twitch_client.diagnostics.record("github_version", outcome="timeout" if isinstance(e, TimeoutError) else "connection")
-        logger.warning(f"Failed to check for updates: {str(e)}")
-
+    release = await ReleaseService.fetch_latest(
+        twitch_client.diagnostics if twitch_client is not None else None
+    )
     return {
-        "current_version": current_version,
-        "latest_version": latest_version,
-        "update_available": update_available,
-        "download_url": download_url or "https://github.com/rangermix/TwitchDropsMiner/releases",
+        "current_version": __version__,
+        "latest_version": release.version if release else None,
+        "update_available": release is not None and ReleaseService.is_newer(release.version),
+        "download_url": release.url if release else ReleaseService.RELEASES_URL,
     }
 
 
@@ -515,7 +497,8 @@ async def clear_history():
     if not twitch_client:
         raise HTTPException(status_code=503, detail="Twitch client not initialized")
 
-    twitch_client.drop_history.clear()
+    if not twitch_client.drop_history.clear():
+        raise HTTPException(status_code=500, detail="history_not_saved")
     return {"success": True}
 
 
@@ -527,8 +510,8 @@ def _parse_history_since(since: str | None) -> datetime | None:
         # Accept both a bare date (YYYY-MM-DD) and a full ISO timestamp
         parsed = datetime.fromisoformat(since)
         if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
     except (ValueError, TypeError):
         return None
 
