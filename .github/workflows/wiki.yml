@@ -1,12 +1,6 @@
 name: Publish public guides to Wiki
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'docs/**'
-      - '.github/scripts/publish_wiki.py'
-      - '.github/workflows/wiki.yml'
   workflow_dispatch:
 
 permissions:

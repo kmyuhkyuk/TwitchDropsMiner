@@ -1,9 +1,6 @@
 name: Credit merged PR contributors
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions: {}
