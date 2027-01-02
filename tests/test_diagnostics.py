@@ -105,6 +105,7 @@ def test_snapshot_projects_real_campaign_and_drop_boolean_fields_strictly(tmp_pa
     campaign = add_campaign(miner, drop_data=data)
     campaign.linked = CANARY
     miner.settings.connection_quality = CANARY
+    miner.settings.idle_channels = [CANARY]
     snapshot = miner.diagnostics.snapshot(miner)
     assert snapshot["campaigns"][0]["linked"] is None
     assert snapshot["campaigns"][0]["drops"][0]["claimed"] is None
@@ -533,7 +534,7 @@ async def test_websocket_captures_nested_progress_json_and_keeps_raw_routing_unc
     payload = {"type": "MESSAGE", "data": {"topic": "user." + CANARY, "message": json.dumps({
         "type": "drop-progress", "data": {"drop_id": CANARY, "current_progress_min": 8, "required_progress_min": 30}})}}
     receiver = SimpleNamespace(_twitch=SimpleNamespace(diagnostics=diagnostics), _idx=0,
-                               _ws=AwaitableValue())
+                               _ws=AwaitableValue(), _pool=SimpleNamespace(is_optional=lambda _: False))
     receiver._ws.set(SimpleNamespace(receive=AsyncMock(side_effect=[
         aiohttp.WSMessage(aiohttp.WSMsgType.TEXT, json.dumps(payload), ""), TimeoutError(),
     ])))

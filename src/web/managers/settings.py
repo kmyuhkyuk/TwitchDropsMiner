@@ -8,12 +8,16 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from src.config.reward_priority import RewardPriority
+from src.config.reward_priority import CrossGameRewards, RewardPriority
 from src.config.settings import (
     AutoClaimPolicy,
+    ChannelLoginSettings,
+    IgnoredCampaigns,
     InventoryFilterSettings,
     MiningHoursSettings,
     NotificationEventSettings,
+    PredictionPolicy,
+    Settings,
     default_settings,
 )
 from src.i18n.translator import _
@@ -38,7 +42,6 @@ def _format_mining_hours(value: Any) -> str:
 
 
 if TYPE_CHECKING:
-    from src.config.settings import Settings
     from src.web.managers.broadcaster import WebSocketBroadcaster
     from src.web.managers.console import ConsoleOutputManager
 
@@ -57,14 +60,20 @@ class SettingsManager:
         console: ConsoleOutputManager,
         on_change: Callable[[], None] | None = None,
         on_games_change: Callable[[], None] | None = None,
-        on_auto_claim_change: Callable[[], None] | None = None,
+        on_policy_refresh: Callable[[set[str] | None, bool], None] | None = None,
+        on_idle_change: Callable[[], None] | None = None,
+        instance_id: str | None = None,
+        current_user: Callable[[], int | None] | None = None,
     ):
         self._broadcaster = broadcaster
         self._settings = settings
         self._console = console
         self._on_change = on_change
         self._on_games_change = on_games_change
-        self._on_auto_claim_change = on_auto_claim_change
+        self._on_policy_refresh = on_policy_refresh
+        self._on_idle_change = on_idle_change
+        self._instance_id = instance_id
+        self._current_user = current_user
         self._available_games: list[str] = []
         # Console lines and side effects of applied fields, run only after a successful save.
         self._pending_effects: list[Callable[[], None]] = []
@@ -82,6 +91,16 @@ class SettingsManager:
             Dictionary containing all user-configurable settings
         """
         settings = vars(self._settings).copy()
+        if isinstance(self._instance_id, str):
+            settings["idle_instance_id"] = self._instance_id
+        if "predictions" in settings:
+            # Never expose a previous account, or show its consent as the current user's.
+            saved = settings["predictions"]
+            user_id = self._current_user() if self._current_user else None
+            settings["predictions"] = {
+                **saved, "user_id": user_id or 0, "instance_id": self._instance_id,
+                "enabled": saved["enabled"] and saved["user_id"] == user_id,
+            }
         settings.pop("last_notified_releases", None)
         settings["games_available"] = self._available_games
         configured_webhook = bool(settings.get("discord_webhook_url"))
@@ -143,6 +162,9 @@ class SettingsManager:
         requested_reward_priority = settings_data.get("reward_priority")
         if requested_reward_priority is not None:
             requested_reward_priority = RewardPriority.normalize(requested_reward_priority)
+        cross_game_rewards = settings_data.get("cross_game_rewards")
+        if cross_game_rewards is not None:
+            cross_game_rewards = CrossGameRewards.normalize(cross_game_rewards)
         previous_priority_list_only = getattr(self._settings, "priority_list_only", True)
         requested_priority_list_only = settings_data.get("priority_list_only")
         priority_mode_changed = (
@@ -191,6 +213,9 @@ class SettingsManager:
         prefer_small = settings_data.get("prefer_small_streamers")
         if prefer_small is not None and not isinstance(prefer_small, bool):
             raise ValueError("invalid_prefer_small_streamers")
+        ignored_campaigns = settings_data.get("ignored_campaigns")
+        if ignored_campaigns is not None:
+            ignored_campaigns = IgnoredCampaigns.normalize(ignored_campaigns)
         language = settings_data.get("language")
         if language is not None and language not in _.get_languages():
             raise ValueError("invalid_language")
@@ -199,6 +224,41 @@ class SettingsManager:
             drop_name_blacklist = DropIgnorePolicy.normalize_keywords(
                 drop_name_blacklist
             )
+        channels = settings_data.get("preferred_channels")
+        if channels is not None:
+            channels = ChannelLoginSettings.normalize(channels)
+        stream_tags = settings_data.get("preferred_stream_tags")
+        if stream_tags is not None:
+            stream_tags = DropIgnorePolicy.normalize_keywords(stream_tags)
+        excluded_games = settings_data.get("excluded_games")
+        if excluded_games is not None:
+            excluded_games = DropIgnorePolicy.normalize_keywords(excluded_games)
+        idle_channels = settings_data.get("idle_channels")
+        if idle_channels is not None:
+            idle_channels = ChannelLoginSettings.normalize(idle_channels)
+        if "idle_instance_id" in settings_data and settings_data["idle_instance_id"] != self._instance_id:
+            raise ValueError("stale_idle_settings")
+        idle_actions = ("join_chat", "join_raids")
+        for key in idle_actions:
+            if key in settings_data and not isinstance(settings_data[key], bool):
+                raise ValueError(f"invalid_{key}")
+        predictions = None
+        if "predictions" in settings_data:
+            submitted = settings_data["predictions"]
+            # A restored backup can repeat an old revision on a different server run.
+            if (not isinstance(submitted, dict) or not self._instance_id
+                    or submitted.get("instance_id") != self._instance_id):
+                raise ValueError("stale_predictions")
+            predictions = PredictionPolicy.validate({
+                key: value for key, value in submitted.items() if key != "instance_id"
+            })
+            user_id = self._current_user() if self._current_user else None
+            if (not user_id or predictions["user_id"] != user_id
+                    or predictions["revision"] != self._settings.predictions["revision"]):
+                raise ValueError("stale_predictions")
+            predictions["revision"] += 1
+            if predictions["enabled"] and not Settings.valid_revision(predictions["revision"]):
+                raise ValueError("invalid_predictions")
 
         snapshot = {
             key: copy.deepcopy(value)
@@ -207,6 +267,7 @@ class SettingsManager:
         }
         self._pending_effects = []
         should_trigger_update = False
+        idle_changed = False
         previous_allow_unlinked = getattr(self._settings, "allow_unlinked_campaigns", False)
         requested_allow_unlinked = settings_data.get("allow_unlinked_campaigns")
         override_changed = (
@@ -220,6 +281,30 @@ class SettingsManager:
         should_trigger_update |= self.check_and_update_setting(
             "drop_name_blacklist", drop_name_blacklist, True
         )
+        for key, values in (("preferred_channels", channels), ("preferred_stream_tags", stream_tags)):
+            if self.check_and_update_setting(key, values, True, log_formatter=lambda items: str(len(items))):
+                revision = f"{key}_revision"
+                setattr(self._settings, revision, getattr(self._settings, revision, 0) + 1)
+                should_trigger_update = True
+        if self.check_and_update_setting("excluded_games", excluded_games, True):
+            self._settings.excluded_games_revision += 1
+            should_trigger_update = True
+        if self.check_and_update_setting(
+            "idle_channels", idle_channels, True,
+            log_formatter=lambda logins: f"{len(logins)} listed",  # Names stay out of the log.
+        ):
+            self._settings.idle_channels_revision += 1
+            idle_changed = True
+            should_trigger_update = True
+        for key in idle_actions:
+            if self.check_and_update_setting(key, settings_data.get(key), True):
+                revision = f"{key}_revision"
+                setattr(self._settings, revision, getattr(self._settings, revision) + 1)
+                idle_changed = True
+        ignored_changed = self.check_and_update_setting(
+            "ignored_campaigns", ignored_campaigns, True, log_formatter=lambda ids: str(len(ids))
+        )
+        should_trigger_update |= ignored_changed
         should_trigger_update |= self.check_and_update_setting(
             "dark_mode", settings_data.get("dark_mode")
         )
@@ -238,13 +323,15 @@ class SettingsManager:
             "connection_quality", settings_data.get("connection_quality")
         )
         if new_proxy is not None:
-            should_trigger_update |= self.check_and_update_setting(
+            proxy_changed = self.check_and_update_setting(
                 "proxy",
                 new_proxy,
                 True,
                 lambda proxy: self._log_change("Proxy cleared") if proxy == "" else None,
                 mask_url_password,
             )
+            idle_changed |= proxy_changed
+            should_trigger_update |= proxy_changed
         should_trigger_update |= self.check_and_update_setting(
             "minimum_refresh_interval_minutes",
             settings_data.get("minimum_refresh_interval_minutes"),
@@ -266,9 +353,17 @@ class SettingsManager:
         should_trigger_update |= self.check_and_update_setting(
             "inventory_list_view", settings_data.get("inventory_list_view")
         )
+        # Track ordering across dashboards without restarting the miner for a display change.
+        grouping = settings_data.get("inventory_group_by_game")
+        if isinstance(grouping, bool) and grouping != self._settings.inventory_group_by_game:
+            self.check_and_update_setting("inventory_group_by_game", grouping)
+            self._settings.inventory_group_by_game_revision += 1
         should_trigger_update |= self.check_and_update_setting(
             "mining_benefits", settings_data.get("mining_benefits"), True
         )
+        if self.check_and_update_setting("cross_game_rewards", cross_game_rewards, True):
+            self._settings.cross_game_rewards_revision += 1
+            should_trigger_update = True
         should_trigger_update |= self.check_and_update_setting(
             "mining_hours",
             requested_hours,
@@ -293,6 +388,9 @@ class SettingsManager:
             self._settings.auto_claim_revision += 1
             should_trigger_update = True
         self._settings.discord_webhook_url = new_webhook
+        if predictions is not None:
+            self._settings.predictions = predictions
+            idle_changed = True
         try:
             self._settings.save()
         except Exception:
@@ -323,10 +421,29 @@ class SettingsManager:
 
         if should_trigger_update and self._on_change:
             self._on_change()
-        if auto_claim_changed and self._on_auto_claim_change:
-            self._on_auto_claim_change()
+        if idle_changed and self._on_idle_change:
+            self._on_idle_change()
+        if should_trigger_update and self._on_policy_refresh:
+            changed_ids = (set(snapshot["ignored_campaigns"]) ^ set(self._settings.ignored_campaigns)
+                           if ignored_changed else None)
+            self._on_policy_refresh(changed_ids, auto_claim_changed)
 
         return response_settings
+
+    def set_campaign_ignored(self, campaign_id: str, ignored: bool) -> dict[str, Any]:
+        """Add or remove one campaign ID atomically on the server; raise ValueError if invalid."""
+        if not IgnoredCampaigns.valid_id(campaign_id):
+            raise ValueError("invalid_campaign_id")
+        # Read, modify and save without yielding to another request. Never edit the
+        # stored list in place: a failed save must restore the previous choices.
+        current = self._settings.ignored_campaigns
+        if ignored == (campaign_id in current):
+            return self.get_settings()
+        if ignored:
+            updated = [*current, campaign_id][-IgnoredCampaigns.MAX_ENTRIES:]
+        else:
+            updated = [entry for entry in current if entry != campaign_id]
+        return self.update_settings({"ignored_campaigns": updated})
 
     def _normalize_inventory_filters(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Merge partial filter updates and discard legacy or unknown keys."""

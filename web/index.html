@@ -155,7 +155,9 @@
                         <button id="now-watching-toggle" class="secondary-btn" type="button" aria-pressed="false" aria-controls="now-watching-preview">Show thumbnail</button>
                         <p id="now-watching-off">Thumbnail is off</p>
                         <div id="now-watching-preview" class="now-watching-preview" hidden><div id="now-watching-img"></div></div>
-                        <div class="now-watching-foot" id="now-watching-info"></div>
+                        <div class="now-watching-foot" id="now-watching-info">
+                            <a id="now-watching-channel" target="_blank" rel="noopener noreferrer"></a><span id="now-watching-viewers"></span>
+                        </div>
                     </div>
                     </div>
                 </section>
@@ -169,6 +171,15 @@
                 <!-- Channels List -->
                 <section class="panel channels-panel">
                     <h2 id="channels-header">Channels</h2>
+                    <div id="manual-picker" hidden>
+                        <label id="manual-label" for="manual-game">Watch an excluded game once</label>
+                        <select id="manual-game"></select>
+                        <div id="manual-choice" hidden>
+                            <select id="manual-channel" aria-label="Channel"></select>
+                            <button id="manual-watch" type="button" class="secondary-btn">Watch</button>
+                        </div>
+                        <div id="manual-result" role="status"></div>
+                    </div>
                     <div id="channels-list" class="channels-list"></div>
                 </section>
 
@@ -217,6 +228,8 @@
                                 <button type="button" id="inventory-view-list" class="inventory-view-btn" aria-pressed="false"
                                     aria-label="List view" title="List view"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="2" width="14" height="3" rx="1"/><rect x="1" y="7" width="14" height="3" rx="1"/><rect x="1" y="12" width="14" height="3" rx="1"/></svg></button>
                             </div>
+                            <button type="button" id="inventory-group-by-game" class="inventory-view-btn" aria-pressed="false" disabled
+                                aria-label="Group by game" title="Group by game"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="3" rx="1"/><rect x="4" y="6" width="11" height="3" rx="1"/><rect x="4" y="11" width="11" height="3" rx="1"/><rect x="1.5" y="4" width="1.5" height="8.5"/></svg></button>
                         </div>
                     </div>
                     <div class="filter-checkboxes">
@@ -326,6 +339,16 @@
                         <label><input type="checkbox" id="reward-priority-enabled"><span id="reward-priority-enable-label"></span></label>
                         <div id="reward-priority-order" class="reward-type-list"></div>
                         <p id="reward-priority-error" role="alert" hidden></p>
+                        <fieldset id="cross-game-rewards" aria-describedby="cross-game-rewards-help" disabled>
+                            <legend id="cross-game-rewards-title"></legend>
+                            <p id="cross-game-rewards-help" class="help-text"></p>
+                            <div class="filter-checkboxes">
+                                <label class="filter-checkbox"><input id="cross-game-BADGE" type="checkbox" value="BADGE"><span></span></label>
+                                <label class="filter-checkbox"><input id="cross-game-EMOTE" type="checkbox" value="EMOTE"><span></span></label>
+                                <label class="filter-checkbox"><input id="cross-game-UNKNOWN" type="checkbox" value="UNKNOWN"><span></span></label>
+                            </div>
+                        </fieldset>
+                        <p id="cross-game-rewards-error" class="help-text" role="alert" hidden></p>
                     </section>
                     <section class="settings-section">
                         <h2 id="settings-hours-header">Mining Hours</h2>
@@ -362,6 +385,20 @@
                         <p id="allow-unlinked-error" class="help-text" role="alert" hidden></p>
 
                     </section>
+                    <section class="settings-section channel-preferences">
+                        <div>
+                            <h2><label id="preferred-channels-label" for="preferred-channels">Preferred channels</label></h2>
+                            <p id="preferred-channels-help" class="help-text">Enter up to 20 Twitch logins, one per line. For the same drops and priority, the first available channel wins.</p>
+                            <textarea id="preferred-channels" rows="3" spellcheck="false" autocapitalize="none"
+                                aria-describedby="preferred-channels-help" disabled></textarea>
+                        </div>
+                        <div>
+                            <h2><label id="preferred-stream-tags-label" for="preferred-stream-tags">Preferred languages or tags</label></h2>
+                            <p id="preferred-stream-tags-help" class="help-text">Enter one language code or tag per line, such as it, Italiano or MMORPG. Any match breaks a tie after preferred channels.</p>
+                            <textarea id="preferred-stream-tags" rows="3" spellcheck="false"
+                                aria-describedby="preferred-stream-tags-help" disabled></textarea>
+                        </div>
+                    </section>
                     <section class="settings-section">
                         <label class="checkbox-label">
                             <input type="checkbox" id="prefer-followed-channels" aria-describedby="prefer-followed-help" />
@@ -384,6 +421,59 @@
                             drops and their dependent branches will not be mined.</p>
                         <textarea id="drop-name-blacklist" rows="5" placeholder="(JP)&#10;[KR]&#10;Japan"></textarea>
                     </section>
+                    <section class="settings-section">
+                        <h2 id="settings-idle-channels-header">Idle watching</h2>
+                        <p id="settings-idle-channels-help" class="help-text">Enter up to 20 Twitch channel names in
+                            priority order, one per line. Leave blank to turn off. When no drop can be mined, TDM tries
+                            the first live channel. Twitch may count you as a viewer and credit drops even for excluded
+                            games. Your auto-claim settings still apply.</p>
+                        <textarea id="idle-channels" rows="5" disabled aria-labelledby="settings-idle-channels-header" aria-describedby="settings-idle-channels-help"></textarea>
+                    </section>
+                    <details id="advanced-settings" class="settings-section">
+                        <summary id="settings-advanced-header">Advanced</summary>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="join-chat" disabled aria-describedby="join-chat-help">
+                            <span id="join-chat-label">Join chat while idle watching</span>
+                        </label>
+                        <p id="join-chat-help" class="help-text">Your name may appear in the chat list of the channel
+                            you watch while idle. TDM receives chat messages but never saves them or posts in chat.</p>
+                        <p id="join-chat-error" class="help-text" role="alert" hidden></p>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="join-raids" disabled aria-describedby="join-raids-help">
+                            <span id="join-raids-label">Join raids while idle watching</span>
+                        </label>
+                        <p id="join-raids-help" class="help-text">Your account automatically joins raids from the current
+                            idle channel. Others may see you join. TDM does not switch to the destination.</p>
+                        <p id="join-raids-error" class="help-text" role="alert" hidden></p>
+                        <fieldset id="prediction-settings" disabled>
+                            <legend id="prediction-title">Channel point predictions</legend>
+                            <p id="prediction-warning" class="help-text">Choose a strategy and limits before turning this on.
+                                While idle, TDM can spend points on the channel you’re watching. Your predictions may be
+                                public and you can lose the points.</p>
+                            <div class="prediction-fields">
+                                <label>
+                                    <span id="prediction-strategy-label">Strategy</span>
+                                    <select id="prediction-strategy">
+                                        <option id="prediction-users" value="most_voted">Most voters</option>
+                                        <option id="prediction-points" value="most_points">Most points</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span id="prediction-percent-label">Balance share (1–100%)</span>
+                                    <input type="number" id="prediction-percent" min="1" max="100" step="1" value="1" required>
+                                </label>
+                                <label>
+                                    <span id="prediction-maximum-label">Limit per prediction (10–250,000)</span>
+                                    <input type="number" id="prediction-maximum" min="10" max="250000" step="1" value="100" required>
+                                </label>
+                            </div>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="predictions-enabled" aria-describedby="prediction-warning">
+                                <span id="prediction-enable">Predict automatically on this account</span>
+                            </label>
+                            <p id="prediction-error" class="help-text" role="alert" hidden></p>
+                        </fieldset>
+                    </details>
                 </div>
                 <div id="settings-panel-games" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-games" hidden>
                     <section class="settings-section">
@@ -394,7 +484,7 @@
                             priority).</p>
 
                     <label>
-                            <input type="checkbox" id="priority-list-only" checked> Priority list only (mine selected games only)
+                            <input type="checkbox" id="priority-list-only" checked> Priority list only
                         </label>
 
                         <div class="games-filter">
@@ -424,6 +514,12 @@
                                 <div id="available-games-list" class="checkbox-list"></div>
                             </div>
                         </div>
+                    </section>
+                    <section class="settings-section">
+                        <h2 id="settings-excluded-games-header">Excluded games</h2>
+                        <p id="settings-excluded-games-help" class="help-text">Enter one full game name per line.
+                            These games are skipped automatically unless they are in your Mining list.</p>
+                        <textarea id="excluded-games" rows="5" disabled aria-labelledby="settings-excluded-games-header" aria-describedby="settings-excluded-games-help"></textarea>
                     </section>
                 </div>
                 <div id="settings-panel-notifications" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-notifications" hidden>

@@ -17,11 +17,39 @@ simultaneous viewing can disrupt progress.
 | Main | Login status, the current campaign and drop, wanted rewards, console output, and channels |
 | Inventory | Campaigns and rewards, with status, benefit, and game filters |
 | History | Locally recorded claims, statistics, and CSV export |
-| Settings | Grouped into sub-tabs: **General** (theme, connection, proxy), **Mining** (reward types, mining hours, auto-claim, account-link override, ignored names), **Games** (priorities and reload), **Notifications** (Discord, Telegram), and **Account & Maintenance** (dashboard password, cache, diagnostics, Twitch logout) |
+| Settings | **General** (theme, connection, proxy), **Mining** (reward types, mining hours, auto-claim, account-link override, ignored names, idle watching), **Games** (priorities and reload), **Notifications** (Discord, Telegram), and **Account & Maintenance** (dashboard password, cache, diagnostics, Twitch logout) |
 | Help | A quick explanation of mining and Telegram setup |
 
 Use Left/Right arrows, Home or End to switch Settings sub-tabs from the tab bar.
 If your saved language is unavailable after an update, TDM starts in English.
+
+## Show mining progress on another dashboard
+
+`GET /api/status` returns the miner's status as JSON for dashboard widgets and scripts.
+Images built from the latest source include `current_drop` for the watched channel.
+This field is `null` when mining is paused, outside mining hours, or when the channel
+cannot earn the displayed drop. After a channel switch, claim, stream restart or
+inventory refresh, it can stay `null` until the next progress update, usually about
+a minute. A response during mining includes the following data.
+
+```json
+{
+  "current_drop": {
+    "drop_id": "…", "drop_name": "Drop 1",
+    "campaign_id": "…", "campaign_name": "Winter Drops",
+    "game_name": "Example Game", "channel": "ExampleStreamer",
+    "current_minutes": 120, "required_minutes": 240,
+    "progress": 0.5, "remaining_seconds": 7200
+  }
+}
+```
+
+`progress` runs from 0 to 1. The minutes are the ones TDM displays, which can include
+estimated minutes that Twitch has not confirmed yet. `remaining_seconds` is the value of the
+last progress update, not a running countdown. Reading the status does not need the
+`X-TDM-Request` header. With [password protection](dashboard-access.md) it needs a
+dashboard session, and the address the widget uses must be an
+[allowed host name](dashboard-access.md#allowed-host-names).
 
 ## Connection and refresh settings
 
@@ -69,7 +97,8 @@ game that is not yet selected, keeping your existing order.
 
 Version 2.3.0 adds **Priority list only**, enabled by default; it now sits in
 **Settings → Games** above the game list.
-Leave it enabled to mine only games in **Mining list**. Disable it to prefer
+Leave it enabled to mine games in **Mining list** and any
+[reward types you explicitly allow outside the list](#reward-types). Disable it to prefer
 those games, then mine other eligible games whenever no selected game can currently
 be progressed. Other games stay out of your saved list, so you can keep a short list
 of favorites. With an empty list, disabling this option allows all eligible games.
@@ -77,10 +106,31 @@ Fallback games with campaigns ending soonest are preferred. Account linking, rew
 types, ignored names, mining hours and other eligibility rules still apply. Manual
 channel selection retains its existing behavior.
 
+To mine everything except a few games, turn **Priority list only** off and enter those
+games under **Settings → Games → Excluded games**, one full name per line. Matching
+ignores case, and the list is empty by default. Changes save when you leave the box.
+If saving fails, TDM restores the last saved list unless you have started another edit.
+
+Games in your Mining list still take priority, even if you also exclude them.
+Other excluded games stay out of automatic selection. You can
+[watch an excluded game once](#channels-and-manual-selection) in a source build.
+
 ## Reward types
 
 **Settings → Mining → Reward types** lists the four reward types. Untick a type to stop mining
 it. These mining choices are separate from the Inventory tab's display filters.
+
+With **Priority list only** on, use **Rewards outside the Mining list** to include
+chat badges, chat emotes or other rewards from unlisted games. Each option starts
+off. Enable the corresponding type above it first. Listed games come first, even
+if you rank badges highest. **Excluded games** and normal account-link rules still
+apply. Turning **Priority list only** off restores ordinary fallback for all enabled
+types and keeps your choices for the next time you turn it on.
+
+For example, select **Chat badge** to earn badges without adding every game to
+your list. TDM will watch a prerequisite needed for a badge and stop targeting that
+game when no selected reward remains. Twitch may also credit a game item during
+the same watch or include one in the same drop. Your claim settings still apply.
 
 Ordering is optional and disabled by default. Enable **Prefer reward types in this
 order**, then drag the rows or enter a position number, as in the Mining list. Changes
@@ -108,11 +158,43 @@ simultaneously; this setting selects the preferred channel and campaign.
 TDM chooses among live channels that can earn your selected rewards. Game priorities,
 campaign participation, and channel eligibility all affect the choice.
 
+In source builds, select the channel name in **Now Watching** to open Twitch in a
+new tab. Watching with the same account while TDM runs can disrupt drop progress.
+**Show thumbnail** remains off until you turn it on.
+
 You can select an eligible channel from the Main tab. Switching to a different game
 while already watching enters **Manual Mode**, which keeps that game as the target.
 If the channel becomes unavailable, TDM tries another eligible channel for that game.
 Use **Return to Auto Mode** to resume normal game priorities. Manual mode also ends
 when its game has no remaining eligible drops or no suitable channel is available.
+
+In source builds, with **Priority list only** off, **Main → Channels → Watch an
+excluded game once** lists excluded games with an eligible reward available now.
+Choose a game to look up channels, then choose a channel and select **Watch**.
+This also works when the automatic queue is empty. Neither saved list changes.
+If you exclude a game while watching a channel you picked, that pick continues.
+Only that channel is allowed for this game. Returning to Auto Mode, pausing,
+reaching the end of mining hours or losing eligibility ends the exception.
+TDM won't switch to another channel for the excluded game.
+
+### Channel preferences
+
+In **Settings → Mining**, leave both lists empty to keep the default selection.
+Each list saves separately when you leave the field.
+
+- **Preferred channels** accepts up to 20 Twitch login names, one per line. Enter
+  the name from the channel URL without the URL or an @ sign. Put your first choice
+  at the top. TDM also checks listed channels outside the top directory results
+  for a live stream with Drops enabled in a wanted game.
+- **Preferred languages or tags** accepts one language code or custom Twitch tag
+  per line. For example, enter `it`, `Italiano` and `MMORPG` on separate lines.
+  A single exact match is enough. Case and line order do not matter here.
+
+These choices apply only to automatic selection among channels with the same
+mining priority, campaign access and earnable drops. TDM tries ranked channels
+first, then language or tag matches, then your followed-channel and viewer
+preferences. A missing match or unavailable stream metadata never excludes a
+channel. Your manual channel selection takes precedence.
 
 ### Prefer channels you follow
 
@@ -136,6 +218,89 @@ allowlists) instead. Priorities, campaign allowlists, followed channels and a ma
 chosen channel still take precedence; offline channels are never preferred. The
 setting applies when TDM next ranks tracked channels for an automatic pick.
 Viewer counts alone do not interrupt the current stream.
+
+### Watch your own channels while idle
+
+In builds from the latest source, **Settings → Mining → Idle watching** lets you list
+up to 20 Twitch channel names, one per line, highest priority first. An empty list
+turns idle watching off by default. Changes save when you leave the box.
+
+TDM tries one listed channel at a time when no wanted campaign is active or none of
+its channels is available. It checks the list every two minutes and tries the first
+live channel. **Idle watching** appears after a successful stream check.
+As soon as TDM selects a channel for a drop, idle watching stops. It also stops during a
+pause and outside your mining hours.
+
+Twitch decides whether to count you as a viewer or credit watch time. You may earn
+drops even for games you excluded. TDM applies your automatic claiming settings to
+those drops. It skips channels with a confirmed ban on your account. Idle watching
+alone does not claim channel points bonuses, write in chat or place predictions.
+
+A listed channel gets no priority for drops. If it starts a stream with a drop you want,
+TDM finds that the same way as for any other channel. A channel that is live but cannot
+be watched, for example a subscriber-only stream, is skipped for up to 15 minutes.
+
+### Join chat while idle watching
+
+This option requires a build from source until the next release. Set up **Idle
+watching**, then open **Settings → Mining → Advanced** and turn on **Join chat
+while idle watching**. Advanced starts collapsed. Joining chat is off by default.
+
+TDM opens one extra connection to Twitch chat for the current idle channel.
+Your name may appear in the chat list. TDM receives and discards incoming messages.
+It never writes in chat or shares watch streaks. Twitch decides whether to list
+you, and a failed chat login does not stop watching.
+
+TDM leaves when you switch channels, pause, leave mining hours, sign out or
+start watching for drops. Turn the option off to leave chat and keep idle watching.
+The setting stays saved if you change accounts.
+
+### Join raids while idle watching
+
+In builds from source, set up **Idle watching**, then open **Settings → Mining →
+Advanced** and enable **Join raids while idle watching**. This is off by default.
+When the current idle streamer starts a raid, TDM joins it with your account.
+Others may see you participate. TDM does not follow the destination channel,
+switch to it or send a chat message. Chat presence is a separate option.
+
+TDM stops listening when idle watching ends or you turn this off. Drops always
+get the available connection slots first. A raid can be missed if there is no
+free slot, the connection changes or fails, or Twitch declines the request.
+
+The setting stays saved across sign-ins. Keep `data/idle-actions.sqlite3` with
+your other data. It records a fingerprint of each attempt for that account.
+TDM skips the action if it cannot save the record. It never retries the same
+raid after a lost reply, even after restarting.
+
+### Automatic channel point predictions
+
+With a build from source, set up **Idle watching** and open **Settings → Mining →
+Advanced**. **Predict automatically on this account** starts off. Predictions may be
+public. **You can lose the points you spend.** The limits apply to each prediction,
+so the total spent over several predictions can exceed your limit.
+
+1. Choose **Most voters** or **Most points**. TDM picks the outcome with the most
+   participants or the most points, respectively. It skips ties.
+2. Set a whole percentage of the balance and a limit per prediction. For
+   example, with a balance of 2,500 points, 5% would be 125 points. A limit of
+   100 points reduces that prediction to 100 points.
+   TDM rounds down and skips stakes below 10 points.
+3. Turn the option on to save these choices for the current Twitch account.
+   Turn it off before changing the limits or strategy. A different account needs
+   its own opt-in. A restart with the same account keeps the setting.
+
+TDM only considers new predictions on the channel it is watching while idle.
+About six seconds before voting closes, it checks the current point balance.
+It skips predictions if the connection was interrupted, information is missing,
+Twitch reports that you already participated, or there is no room for both
+subscriptions. Avoid making predictions manually at the same time as TDM.
+An outside action can happen before Twitch reports it.
+
+Switching channels, pausing, leaving mining hours, signing out, disabling the
+setting or resuming Drops stops pending predictions. TDM cannot undo an action
+already sent. It records attempts in `idle-actions.sqlite3` in your data folder
+before sending. Keep this file across restarts. If a reply is lost, TDM skips
+that prediction instead of trying again. Check Twitch for the actual result.
 
 ### Special Events and IRL campaigns
 
@@ -161,6 +326,19 @@ columns. In card mode the arrow sits below the linkage badge, with account/minin
 actions beside the dates; open campaigns stay open while progress updates arrive. Each
 column stacks its own cards, so opening a card only moves the cards below it. On
 phone-width screens game and campaign names can use two lines.
+
+In source builds, select **Group by game** beside the layout buttons to combine a
+game's matching campaigns into one card. This setting is off by default. Inventory
+remembers your choice. Games stay in the order of their first matching campaign.
+A single matching campaign keeps its usual card.
+
+The group shows campaign counts by status and the earliest end time for an active
+campaign. **Not Linked (2/5)** means two of the five campaigns with known link
+status still need an account link. Open rewards without link information count
+toward the group total only. **Link account** opens the first available link for
+an unlinked campaign.
+Expand the group to see each campaign's rewards and actions. Use **Active** and
+**Not Linked** together to find running campaigns that need an account link.
 
 For linked games not already selected, **Add to mining list** appends the game at
 the end of your saved priority list. With **Allow mining campaigns reported as Not
@@ -274,6 +452,19 @@ ignored and skipped rewards from claimed rewards.
 These rules control what TDM intentionally targets. Twitch may still award simultaneous
 progress to an ignored reward while another reward advances.
 
+## Ignore a single campaign
+
+In source builds, choose **Ignore campaign** under the dates of an active or
+upcoming campaign in **Inventory**. If you group by game, expand the game first.
+TDM stops targeting the campaign and keeps mining other campaigns for that game.
+Use **Mine this campaign** on the same card to undo your choice. The card stays
+visible with **Finished** off. Other filters still apply.
+
+Your claim settings still apply to earned rewards. For manual claims, expand the
+campaign and choose **Ready to claim on Twitch**. Choices update even while mining is
+paused. TDM keeps the 500 most recently ignored campaigns in `settings.json`.
+Ignoring another campaign at the limit removes the oldest choice.
+
 ## Drop history
 
 The **History** tab records successful claims made by the miner in
@@ -294,8 +485,8 @@ filter. Twitch rewards and local recovery backups remain available.
 On startup, TDM moves an invalid or unsupported history file to
 `data/drop_history.json.bad` or the next numbered backup and starts an empty history.
 Keep the backup for recovery. If TDM cannot read or move the file, it leaves the
-original in place and disables history writes until restart. Alerts for sitewide
-rewards earned during that period can be skipped. A failed **Clear** keeps the
+original in place and disables history writes until restart. Alerts for Open
+Reward Campaign rewards earned during that period can be skipped. A failed **Clear** keeps the
 current history available.
 
 ## Refreshing and clearing cache

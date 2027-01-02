@@ -24,11 +24,18 @@ query FollowedLiveChannels {
 }
 """
 
+# Keep optional stream preferences independent of drops and ban checks.
+STREAM_TAGS_QUERY = """
+query StreamTags($logins: [String!]!) {
+    users(logins: $logins) { id stream { id language freeformTags { name } } }
+}
+"""
+
 # Open Reward Campaigns have no persisted hashes; the queries below are plain inline queries.
 REWARD_CAMPAIGNS_QUERY = """
 query RewardCampaigns {
     rewardCampaignsAvailableToUser {
-        id name status startsAt endsAt isSitewide
+        id name summary status startsAt endsAt isSitewide
         rewardGroups {
             id
             unlockRequirements { minuteWatchedGoal subsGoal }
@@ -36,6 +43,13 @@ query RewardCampaigns {
             rewards { id name thumbnailImage { image1xURL } }
         }
     }
+}
+"""
+
+# Twitch names the channel of a one-streamer campaign only as /login in the summary.
+REWARD_CHANNELS_QUERY = """
+query RewardChannels($logins: [String!]!) {
+    users(logins: $logins) { id login displayName }
 }
 """
 
@@ -119,6 +133,12 @@ GQL_OPERATIONS: dict[str, GQLOperation] = {
             },
         },
     ),
+    # Join the current raid without following or watching the destination.
+    "JoinRaid": GQLOperation(
+        "JoinRaid",
+        "c6a332a86d1087fbbb1a8623aa01bd1313d2386e7c63be60fdb2d1901f01a4ae",
+        variables={"input": {"raidID": ...}},
+    ),
     # can be used to claim a drop
     "ClaimDrop": GQLOperation(
         "DropsPage_ClaimDropRewards",
@@ -128,6 +148,12 @@ GQL_OPERATIONS: dict[str, GQLOperation] = {
                 "dropInstanceID": ...,  # drop claim_id
             },
         },
+    ),
+    # Idle predictions spend points. Only dispatch via IdleEvents.send after reserving the event.
+    "MakePrediction": GQLOperation(
+        "MakePrediction",
+        "b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8",
+        variables={"input": {"eventID": ..., "outcomeID": ..., "points": ..., "transactionID": ...}},
     ),
     # returns current state of points (balance, claim available) for a particular channel
     "ChannelPointsContext": GQLOperation(

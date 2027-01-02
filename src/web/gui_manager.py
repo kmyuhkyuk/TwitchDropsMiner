@@ -7,6 +7,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from src.models.game import Game
+from src.services.idle_events import IdleEvents
 from src.services.stream_selector import StreamSelector
 from src.web.managers.broadcaster import WebSocketBroadcaster
 from src.web.managers.cache import ImageCache
@@ -64,7 +65,10 @@ class WebGUIManager:
             self._broadcaster, twitch.settings, self.output, on_change=on_settings_change,
             # A changed saved Mining list becomes the new default order.
             on_games_change=lambda: self._twitch.clear_game_order(),
-            on_auto_claim_change=self._refresh_claim_policy_while_paused,
+            on_policy_refresh=self._refresh_mining_policy,
+            on_idle_change=lambda: self._twitch._watch_service.idle.wake(),
+            instance_id=getattr(twitch, "_pause_instance_id", None),
+            current_user=lambda: IdleEvents.current_user(self._twitch),
         )
 
         # Selected channel tracking (set by web client)
@@ -74,9 +78,15 @@ class WebGUIManager:
         # Start message
         logger.info("Web GUI Manager initialized")
 
-    def _refresh_claim_policy_while_paused(self) -> None:
-        if not self._twitch.is_mining_time():
+    def _refresh_mining_policy(self, ignored_ids: set[str] | None, auto_claim_changed: bool) -> None:
+        """Refresh a saved policy once, before a pause can defer the mining update."""
+        paused = not self._twitch.is_mining_time()
+        if paused and auto_claim_changed:
             self.inv.refresh_campaigns(self._twitch.inventory)
+        elif ignored_ids is not None:
+            # Include evicted IDs even while active, as a pause can start before the next tick.
+            self.inv.refresh_campaigns(self._twitch.inventory, changed_ids=ignored_ids)
+        if paused or ignored_ids is not None:
             self.broadcast_wanted_items()
 
     def notify_session_change(self) -> None:

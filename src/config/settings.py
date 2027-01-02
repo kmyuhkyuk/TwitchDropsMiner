@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 from yarl import URL
 
 from src.config import DEFAULT_LANG, SETTINGS_PATH
-from src.config.reward_priority import RewardPriority
+from src.config.reward_priority import CrossGameRewards, RewardPriority
 from src.utils import DropIgnorePolicy, json_load, json_save, merge_json
 
 
@@ -41,6 +41,32 @@ class AutoClaimSettings(TypedDict):
 DEFAULT_AUTO_CLAIM: AutoClaimSettings = {"enabled": True, "games": {}, "campaigns": {}}
 
 
+class PredictionPolicy:
+    """One explicit opt-in for one Twitch account, including both stake limits."""
+
+    DEFAULT = {
+        "enabled": False, "user_id": 0, "revision": 0,
+        "strategy": "most_voted", "percent": 1, "maximum": 100,
+    }
+    STRATEGIES = {"most_voted": "total_users", "most_points": "total_points"}
+    MINIMUM = 10
+
+    @classmethod
+    def validate(cls, value: Any) -> dict[str, Any]:
+        if not (
+            isinstance(value, dict) and value.keys() == cls.DEFAULT.keys()
+            and type(value["enabled"]) is bool
+            and type(value["user_id"]) is int and 0 <= value["user_id"] < 2**53
+            and (not value["enabled"] or value["user_id"] > 0)
+            and Settings.valid_revision(value["revision"])
+            and isinstance(value["strategy"], str) and value["strategy"] in cls.STRATEGIES
+            and type(value["percent"]) is int and 1 <= value["percent"] <= 100
+            and type(value["maximum"]) is int and cls.MINIMUM <= value["maximum"] <= 250_000
+        ):
+            raise ValueError("invalid_predictions")
+        return value.copy()
+
+
 default_settings = {
     "allow_unlinked_campaigns": False,
     "auto_claim": DEFAULT_AUTO_CLAIM,
@@ -49,13 +75,29 @@ default_settings = {
     "dark_mode": False,
     "discord_webhook_url": "",
     "drop_name_blacklist": [],
+    "excluded_games": [],
+    "excluded_games_revision": 0,
     "games_to_watch": [],
+    "idle_channels": [],
+    "idle_channels_revision": 0,
+    "join_chat": False,
+    "join_chat_revision": 0,
+    "join_raids": False,
+    "join_raids_revision": 0,
+    "predictions": PredictionPolicy.DEFAULT,
     "language": DEFAULT_LANG,
     "last_notified_releases": {"telegram": "", "discord": ""},
+    "preferred_channels": [],
+    "preferred_channels_revision": 0,
+    "preferred_stream_tags": [],
+    "preferred_stream_tags_revision": 0,
     "prefer_followed_channels": False,
     "prefer_small_streamers": False,
+    "ignored_campaigns": [],
     "priority_list_only": True,
     "reward_priority": [],
+    "cross_game_rewards": [],
+    "cross_game_rewards_revision": 0,
     "inventory_filters": {
         "game_name_search": [],
         "show_active": False,
@@ -69,6 +111,8 @@ default_settings = {
         "show_upcoming": True,
     },
     "inventory_list_view": False,
+    "inventory_group_by_game": False,
+    "inventory_group_by_game_revision": 0,
     "minimum_refresh_interval_minutes": 30,
     "mining_benefits": {
         "BADGE": True,
@@ -151,6 +195,42 @@ class MiningHoursSettings:
         return dict(value)
 
 
+class ChannelLoginSettings:
+    """Validate a single batch of Twitch logins in priority order."""
+
+    MAX_CHANNELS = 20
+
+    @staticmethod
+    def valid_login(login: object) -> bool:
+        return isinstance(login, str) and re.fullmatch(r"[A-Za-z0-9_]{1,25}", login) is not None
+
+    @classmethod
+    def normalize(cls, value: Any) -> list[str]:
+        if not isinstance(value, list) or not all(isinstance(login, str) for login in value):
+            raise ValueError("Invalid channel list")
+        logins = [login.strip() for login in value]
+        if any(not cls.valid_login(login) for login in logins):
+            raise ValueError("Invalid channel login")
+        logins = list(dict.fromkeys(login.lower() for login in logins))
+        if len(logins) > cls.MAX_CHANNELS:
+            raise ValueError("Too many channels")
+        return logins
+
+
+IdleChannelSettings = ChannelLoginSettings
+
+
+class IdleActionSettings:
+    """Never run an opt-in that the dashboard cannot read or safely change."""
+
+    @staticmethod
+    def normalize_opt_in(settings: dict[str, Any], key: str) -> None:
+        revision = f"{key}_revision"
+        if not isinstance(settings.get(key), bool) or not Settings.valid_revision(settings.get(revision)):
+            settings[key] = False
+            settings[revision] = 0
+
+
 class NotificationEventSettings:
     """Validate which events send Discord and Telegram notifications."""
 
@@ -164,6 +244,37 @@ class NotificationEventSettings:
         ):
             raise ValueError("Invalid notification events")
         return {**template, **(current or {}), **value}
+
+
+class IgnoredCampaigns:
+    """Validate the IDs of campaigns the user chose not to mine."""
+
+    MAX_ENTRIES = 500
+    ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
+
+    @classmethod
+    def valid_id(cls, value: Any) -> bool:
+        return isinstance(value, str) and cls.ID_PATTERN.fullmatch(value) is not None
+
+    @classmethod
+    def from_saved(cls, value: list[Any]) -> list[str]:
+        """Recover the most recent valid choices, even from an oversized settings file."""
+        latest: dict[str, None] = {}
+        for entry in reversed(value):
+            if cls.valid_id(entry):
+                latest[entry] = None
+                if len(latest) == cls.MAX_ENTRIES:
+                    break
+        return list(reversed(latest))
+
+    @classmethod
+    def normalize(cls, value: Any) -> list[str]:
+        """Reject invalid updates before changing the saved choices."""
+        if not isinstance(value, list) or len(value) > cls.MAX_ENTRIES or not all(
+            cls.valid_id(entry) for entry in value
+        ):
+            raise ValueError("Invalid ignored campaigns")
+        return cls.from_saved(value)
 
 
 class InventoryFilterSettings:
@@ -207,15 +318,33 @@ class Settings:
     dark_mode: bool
     discord_webhook_url: str
     drop_name_blacklist: list[str]
+    excluded_games: list[str]
+    excluded_games_revision: int
     games_to_watch: list[str]
+    idle_channels: list[str]
+    idle_channels_revision: int
+    join_chat: bool
+    join_chat_revision: int
+    join_raids: bool
+    join_raids_revision: int
+    predictions: dict[str, Any]
     language: str
     last_notified_releases: dict[str, str]
     reward_priority: list[str]
+    cross_game_rewards: list[str]
+    cross_game_rewards_revision: int
+    preferred_channels: list[str]
+    preferred_channels_revision: int
+    preferred_stream_tags: list[str]
+    preferred_stream_tags_revision: int
     prefer_followed_channels: bool
     prefer_small_streamers: bool
+    ignored_campaigns: list[str]
     priority_list_only: bool
     inventory_filters: InventoryFilters
     inventory_list_view: bool
+    inventory_group_by_game: bool
+    inventory_group_by_game_revision: int
     minimum_refresh_interval_minutes: int
     mining_benefits: dict[str, bool]
     mining_hours: dict[str, str]
@@ -228,6 +357,15 @@ class Settings:
 
     def __init__(self):
         self.load()
+
+    @staticmethod
+    def valid_revision(value: object) -> bool:
+        """Keep loaded counters within JavaScript's safe range, with room for new writes."""
+        return type(value) is int and 0 <= value < 2**52
+
+    @property
+    def predictions_enabled(self) -> bool:
+        return self.predictions.get("enabled") is True
 
     def load(self):
         # Migrate filters before the generic merge discards their previous key.
@@ -245,6 +383,7 @@ class Settings:
         if "mining_hours" in settings:
             settings["mining_hours"] = MiningHoursSettings.normalize(settings["mining_hours"])
         settings["reward_priority"] = RewardPriority.normalize(settings.get("reward_priority", []))
+        settings["cross_game_rewards"] = CrossGameRewards.normalize(settings.get("cross_game_rewards", []))
         auto_claim = AutoClaimPolicy.merge(settings.pop("auto_claim", {}))
         # Early builds stored a single release version. Preserve their announce-once behavior.
         last_notified = settings.pop("last_notified_release", None)
@@ -264,9 +403,40 @@ class Settings:
                 clamped = min(max(value, minimum), maximum)
                 logger.warning("Out-of-range %s in settings.json. Using %d.", key, clamped)
                 settings[key] = clamped
+        try:
+            settings["preferred_channels"] = ChannelLoginSettings.normalize(settings.get("preferred_channels", []))
+        except ValueError:
+            logger.warning("Invalid preferred channels in settings.json. Using the default.")
+            settings["preferred_channels"] = []
+        settings["preferred_stream_tags"] = DropIgnorePolicy.normalize_keywords(settings.get("preferred_stream_tags"))
+        try:
+            settings["idle_channels"] = ChannelLoginSettings.normalize(settings.get("idle_channels", []))
+        except ValueError:
+            logger.warning("Invalid idle_channels in settings.json. Idle watching is off.")
+            settings["idle_channels"] = []
+        IdleActionSettings.normalize_opt_in(settings, "join_chat")
+        IdleActionSettings.normalize_opt_in(settings, "join_raids")
+        # Do not fill missing or invalid limits with defaults and leave spending enabled.
+        try:
+            settings["predictions"] = PredictionPolicy.validate(
+                settings.get("predictions", PredictionPolicy.DEFAULT)
+            )
+        except ValueError:
+            logger.warning("Invalid predictions in settings.json. Predictions are off.")
+            settings["predictions"] = PredictionPolicy.DEFAULT.copy()
         merge_json(settings, default_settings)
+        # Invalid revisions would leave saved lists invisible and disabled in the dashboard.
+        for revision in (
+            "idle_channels_revision", "preferred_channels_revision", "preferred_stream_tags_revision",
+            "excluded_games_revision", "cross_game_rewards_revision",
+        ):
+            if not self.valid_revision(settings[revision]):
+                settings[revision] = 0
         # Generic merging removes unknown dictionary keys, including Twitch IDs.
         settings["auto_claim"] = auto_claim
+        settings["ignored_campaigns"] = IgnoredCampaigns.from_saved(
+            cast(list[Any], settings["ignored_campaigns"])
+        )
         settings.pop("allow_helper_connection", None)
         for key, value in settings.items():
             if value is URL:
@@ -276,12 +446,15 @@ class Settings:
         self.drop_name_blacklist = DropIgnorePolicy.normalize_keywords(
             self.drop_name_blacklist
         )
+        self.excluded_games = DropIgnorePolicy.normalize_keywords(self.excluded_games)
 
     def save(self) -> None:
         self.reward_priority = RewardPriority.normalize(self.reward_priority)
+        self.cross_game_rewards = CrossGameRewards.normalize(self.cross_game_rewards)
         self.mining_hours = MiningHoursSettings.normalize(self.mining_hours)
         self.drop_name_blacklist = DropIgnorePolicy.normalize_keywords(
             self.drop_name_blacklist
         )
+        self.excluded_games = DropIgnorePolicy.normalize_keywords(self.excluded_games)
         values = vars(self).copy()
         json_save(SETTINGS_PATH, values, sort=True)

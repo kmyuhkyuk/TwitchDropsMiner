@@ -4,6 +4,7 @@
     "status": {
         "terminated": "\nAplicação Finalizada.\nFeche a janela para sair do programa.",
         "watching": "Assistindo o: {channel}",
+        "idle_watching": "Assistindo sem drops: {channel}",
         "mining_resumed": "Mineração retomada",
         "goes_online": "{channel} esta ONLINE, Mudando...",
         "goes_offline": "{channel} ficou OFFLINE, Mudando...",
@@ -130,6 +131,9 @@
             "manual_mode_info": "Modo Manual: Minerando"
         },
         "channels": {
+            "manual_excluded": "Ver um jogo excluído uma vez",
+            "manual_watch": "Ver",
+            "manual_unavailable": "Canal indisponível. Verifique o horário de mineração e a pausa e tente novamente.",
             "name": "Canais",
             "online": "ONLINE  ✔",
             "pending": "OFFLINE ⏳",
@@ -163,6 +167,10 @@
             "skipped_drops": "{count} ignorados na mineração",
             "ignored_keyword_reason": "Ignorado pela palavra-chave: {keyword}",
             "ignored_precondition_reason": "Ignorado porque depende de {drop}",
+            "ignored_campaign_reason": "Ignorado porque você ignorou esta campanha",
+            "ignore_campaign": "Ignorar campanha",
+            "unignore_campaign": "Minerar esta campanha",
+            "ignore_campaign_error": "Não foi possível atualizar a campanha ignorada. Tente novamente.",
             "skipped_branch_reason": "Ignorado na mineração porque nenhuma recompensa minerável depende deste drop.",
             "reward_grants": "Vezes obtido: {count}",
             "filters": {
@@ -188,7 +196,9 @@
             "add_game_error": "Não foi possível salvar a lista de mineração. Tente novamente.",
             "link_account": "Vincular conta",
             "card_view": "Visualização em cartões",
-            "list_view": "Visualização em lista"
+            "list_view": "Visualização em lista",
+            "group_by_game": "Agrupar por jogo",
+            "group_campaigns": "{count} campanhas"
         },
         "settings": {
             "general": {
@@ -202,7 +212,29 @@
             "reload": "Recarregar",
             "games_to_watch": "Lista de mineração",
             "games_help": "Selecione os jogos para assistir. A ordem importa - arraste para reordenar a prioridade (topo = maior prioridade).",
-            "priority_list_only": "Apenas lista de prioridade (minerar somente jogos selecionados)",
+            "priority_list_only": "Apenas lista de prioridade",
+            "excluded_games": "Jogos excluídos",
+            "excluded_games_help": "Digite um nome completo de jogo por linha. Esses jogos são ignorados automaticamente, a menos que estejam na lista de mineração.",
+            "idle_channels": "Assistir em espera",
+            "idle_channels_help": "Insira até 20 nomes de canais da Twitch por ordem de prioridade, um por linha. Deixe em branco para desativar. Quando não há drops disponíveis, o TDM tenta assistir ao primeiro canal ao vivo. A Twitch pode contar você como espectador e conceder drops até para jogos excluídos. As configurações de resgate automático continuam valendo.",
+            "idle_channels_save_error": "Não foi possível salvar os canais. Digite até 20 nomes de canais da Twitch, usando apenas letras, números e sublinhados.",
+            "advanced": "Configurações avançadas",
+            "advanced_save_error": "Não foi possível salvar esta configuração. Tente novamente.",
+            "join_chat": "Entrar no chat ao assistir durante a inatividade",
+            "join_chat_help": "Seu nome pode aparecer na lista do chat do canal que você assiste durante a inatividade. O TDM recebe as mensagens do chat, mas nunca as salva nem envia mensagens.",
+            "join_raids": "Participar de raids ao assistir durante a inatividade",
+            "join_raids_help": "Sua conta participa automaticamente das raids do canal que você assiste em espera. Outras pessoas podem ver sua participação. O TDM não muda para o canal de destino.",
+            "predictions": {
+                "title": "Palpites com pontos do canal",
+                "warning": "Escolha a estratégia e os limites antes de ativar a opção. Durante a visualização ociosa, o TDM pode gastar pontos no canal que você está assistindo. Seus palpites podem ser públicos e você pode perder os pontos.",
+                "strategy": "Estratégia",
+                "users": "Mais participantes",
+                "points": "Mais pontos",
+                "percent": "Percentual do saldo (1–100%)",
+                "maximum": "Limite por palpite (10–250.000 pontos)",
+                "enable": "Dar palpites automaticamente nesta conta",
+                "save_error": "Não foi possível confirmar as configurações de palpites. Recarregue a página e confira antes de tentar novamente."
+            },
             "priority_list_only_save_error": "Não foi possível salvar a opção de prioridade dos jogos. Tente novamente.",
             "search_games": "Procurar jogos...",
             "select_linked": "Selecionar vinculados",
@@ -264,6 +296,11 @@
             "allow_unlinked_campaigns": "Permitir minerar campanhas indicadas como não vinculadas",
             "allow_unlinked_campaigns_warning": "Aviso: isto ignora apenas a verificação de vínculo de conta do TDM. Não vincula contas nem garante progresso na Twitch, resgates ou recompensas no jogo. O TDM pode mostrar minutos estimados. Confira o inventário de Drops da Twitch e vincule a conta de jogo correta para receber recompensas.",
             "allow_unlinked_campaigns_save_error": "Não foi possível salvar a opção de mineração de contas não vinculadas. Tente novamente.",
+            "preferred_channels": "Canais preferidos",
+            "preferred_channels_help": "Insira até 20 nomes de usuário da Twitch, um por linha. Com a mesma prioridade e os mesmos Drops, o primeiro canal disponível é escolhido.",
+            "preferred_channels_invalid": "Insira até 20 nomes de usuário da Twitch com no máximo 25 caracteres cada. Use apenas letras de A a Z, números e sublinhados.",
+            "preferred_stream_tags": "Idiomas ou tags preferidos",
+            "preferred_stream_tags_help": "Insira um código de idioma ou uma tag por linha, como pt, Português ou MMORPG. A ordem dos canais vem primeiro, depois vale qualquer correspondência.",
             "prefer_followed_channels": "Preferir canais que sigo",
             "prefer_followed_channels_help": "Quando os canais ao vivo têm a mesma prioridade e oferecem os mesmos drops, dê preferência aos que você segue na Twitch.",
             "prefer_followed_channels_save_error": "Não foi possível salvar a opção de canais seguidos. Tente novamente.",
@@ -318,6 +355,9 @@
                 "test_connection": "Testar Conexão"
             },
             "reward_priority_title": "Tipos de recompensa",
+            "cross_game_rewards_title": "Recompensas fora da lista de mineração",
+            "cross_game_rewards_help": "Com “Apenas lista de prioridade” ativado, estes tipos habilitados são minerados depois dos jogos da lista. As exclusões e os requisitos de vinculação de conta continuam valendo.",
+            "cross_game_rewards_error": "Não foi possível salvar as recompensas fora da lista. Tente novamente.",
             "reward_priority_enable": "Preferir tipos de recompensa nesta ordem",
             "reward_priority_rank": "Posição de {type}",
             "reward_priority_not_mined": "Não minerado",

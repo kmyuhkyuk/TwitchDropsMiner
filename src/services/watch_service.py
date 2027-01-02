@@ -15,10 +15,13 @@ from time import monotonic
 from typing import TYPE_CHECKING, NoReturn
 
 from src.config import CALL, GQL_OPERATIONS, WATCH_INTERVAL
+from src.config.reward_priority import CrossGameRewards
 from src.exceptions import RequestException
 from src.i18n import _
 from src.models import RewardCampaign
 from src.services.drop_stall import DropStall
+from src.services.idle_watch import IdleWatch
+from src.services.manual_channels import ManualChannels
 from src.utils import task_wrapper
 
 
@@ -53,11 +56,12 @@ class WatchService:
         """
         self._twitch = twitch
         self.stall = DropStall(twitch)
+        self.idle = IdleWatch(twitch)
         self.watch_epoch = 0
         # Channel, broadcast, and monotonic completion time (read by HealthMonitor).
         self.last_watch_success: tuple[int, int, float] | None = None
 
-    def can_watch(self, channel: Channel) -> bool:
+    def can_watch(self, channel: Channel, *, drop: TimedDrop | None = None) -> bool:
         """
         Determines if the given channel qualifies as a watching candidate.
 
@@ -72,21 +76,30 @@ class WatchService:
 
         Args:
             channel: The channel to evaluate
+            drop: Restrict the check to this drop in the current inventory.
 
         Returns:
             True if the channel can be watched, False otherwise
         """
-        wanted_games = self._twitch.wanted_games
+        wanted_games, campaigns = ManualChannels.watch_inventory(self._twitch, channel)
         if not wanted_games or not channel.online or channel.banned:
             return False
+
+        if drop is not None:
+            # A refresh can replace a displayed drop with a new object under the same ID.
+            if self._twitch._drops.get(drop.id) is not drop or drop.campaign not in campaigns:
+                return False
+            if CrossGameRewards.active(self._twitch.settings) and drop not in drop.campaign.mining_targets:
+                return False
+            campaigns = [drop.campaign]
 
         return any(
             # Respect the user's selection using the campaign's category.
             campaign.game in wanted_games
-            and campaign.can_earn(channel)
+            and (drop if drop is not None else campaign).can_earn(channel)
             # Special and reward campaigns may progress without the channel's drops flag.
             and campaign.can_progress_on(channel)
-            for campaign in self._twitch.inventory
+            for campaign in campaigns
         )
 
     def should_switch(self, channel: Channel) -> bool:
@@ -118,7 +131,7 @@ class WatchService:
         watching_order = channels.get_selection_priority(watching_channel)
         if channel_order != watching_order:
             return channel_order < watching_order
-        return channels.prefer_followed_switch(channel, watching_channel)
+        return channels.prefer_channel_switch(channel, watching_channel)
 
     def watch(self, channel: Channel, *, update_status: bool = True) -> None:
         """
@@ -174,6 +187,7 @@ class WatchService:
         """
         self._twitch.gui.progress.stop_timer()
         self._twitch._watching_restart.set()
+        self.idle.wake()
 
     async def watch_sleep(self, delay: float) -> None:
         """
@@ -201,7 +215,7 @@ class WatchService:
         next_progress = monotonic() + 20
 
         while True:
-            channel: Channel = await self._twitch.watching_channel.get()
+            channel: Channel = await self.idle.until_drops()
 
             if not self._twitch.is_mining_time() or not channel.online or channel.banned:
                 # if the channel isn't online anymore, we stop watching it
@@ -241,12 +255,14 @@ class WatchService:
 
                 # Reward campaigns are read from their own progress query, so the
                 # CurrentDrop fallback skips them while that query works.
+                wanted_games, campaigns = ManualChannels.watch_inventory(self._twitch, channel)
                 rewards = [
                     campaign
-                    for campaign in self._twitch.inventory
+                    for campaign in campaigns
                     if isinstance(campaign, RewardCampaign)
-                    and campaign.game in self._twitch.wanted_games
+                    and campaign.game in wanted_games
                     and campaign.can_earn(channel)
+                    and campaign.can_progress_on(channel)
                 ]
                 rewards_ok = bool(rewards) and await (
                     self._twitch._inventory_service.refresh_reward_progress(

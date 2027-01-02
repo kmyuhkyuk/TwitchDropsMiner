@@ -4,6 +4,7 @@
     "status": {
         "terminated": "\nAplikace byla ukončena.",
         "watching": "Sledování kanálu: {channel}",
+        "idle_watching": "Sledování bez dropů: {channel}",
         "mining_resumed": "Získávání dropů obnoveno",
         "goes_online": "Kanál {channel} je online, přepínám...",
         "goes_offline": "Kanál {channel} je offline, přepínám na další...",
@@ -130,6 +131,9 @@
             "manual_mode_info": "Ruční režim: Těžba"
         },
         "channels": {
+            "manual_excluded": "Jednorázově sledovat vyloučenou hru",
+            "manual_watch": "Sledovat",
+            "manual_unavailable": "Kanál není dostupný. Zkontrolujte časový plán těžby a pozastavení a zkuste to znovu.",
             "name": "Název",
             "online": "ONLINE  ✔",
             "pending": "PRŮBĚH ⏳",
@@ -163,6 +167,10 @@
             "skipped_drops": "{count} přeskočeno",
             "ignored_keyword_reason": "Ignorováno kvůli klíčovému slovu: {keyword}",
             "ignored_precondition_reason": "Ignorováno, protože závisí na odměně {drop}",
+            "ignored_campaign_reason": "Ignorováno, protože tuto kampaň ignorujete",
+            "ignore_campaign": "Ignorovat kampaň",
+            "unignore_campaign": "Těžit tuto kampaň",
+            "ignore_campaign_error": "Ignorovanou kampaň se nepodařilo aktualizovat. Zkuste to znovu.",
             "skipped_branch_reason": "Přeskočeno, protože na této odměně nezávisí žádná získatelná odměna.",
             "reward_grants": "Počet získání: {count}",
             "filters": {
@@ -188,7 +196,9 @@
             "add_game_error": "Seznam těžby nelze uložit. Zkuste to znovu.",
             "link_account": "Propojit účet",
             "card_view": "Zobrazení karet",
-            "list_view": "Zobrazení seznamu"
+            "list_view": "Zobrazení seznamu",
+            "group_by_game": "Seskupit podle hry",
+            "group_campaigns": "Kampaně: {count}"
         },
         "settings": {
             "general": {
@@ -202,7 +212,29 @@
             "reload": "Obnovit",
             "games_to_watch": "Seznam těžby",
             "games_help": "Vyberte hry ke sledování. Záleží na pořadí - přetáhněte pro změnu priority (nahoře = nejvyšší priorita).",
-            "priority_list_only": "Pouze seznam priorit (těžit pouze vybrané hry)",
+            "priority_list_only": "Pouze seznam priorit",
+            "excluded_games": "Vyloučené hry",
+            "excluded_games_help": "Zadejte jeden celý název hry na řádek. Tyto hry se automaticky přeskočí, pokud nejsou na seznamu těžby.",
+            "idle_channels": "Sledování při nečinnosti",
+            "idle_channels_help": "Zadejte až 20 názvů kanálů Twitch podle priority, každý na samostatný řádek. Prázdný seznam funkci vypne. Pokud nelze získávat dropy, TDM zkusí sledovat první živě vysílající kanál. Twitch vás může započítat jako diváka a přičíst čas pro získání dropů i u vyloučených her. Nastavení automatického vyzvedávání platí i nadále.",
+            "idle_channels_save_error": "Kanály se nepodařilo uložit. Zadejte až 20 názvů kanálů Twitch, pouze s písmeny, číslicemi a podtržítky.",
+            "advanced": "Pokročilé nastavení",
+            "advanced_save_error": "Nastavení se nepodařilo uložit. Zkuste to znovu.",
+            "join_chat": "Připojit se k chatu při sledování v době nečinnosti",
+            "join_chat_help": "Vaše jméno se může zobrazit v seznamu účastníků chatu kanálu, který sledujete v době nečinnosti. TDM zprávy chatu přijímá, ale neukládá je ani do chatu nepíše.",
+            "join_raids": "Připojit se k raidům při sledování v době nečinnosti",
+            "join_raids_help": "Váš účet se automaticky připojí k raidům z kanálu sledovaného v nečinnosti. Ostatní mohou vidět vaši účast. TDM na cílový kanál nepřepne.",
+            "predictions": {
+                "title": "Tipování za body kanálu",
+                "warning": "Před zapnutím vyberte strategii a limity. Při nečinnosti může TDM sázet body na sledovaném kanálu. Vaše tipy mohou být veřejné a o body můžete přijít.",
+                "strategy": "Strategie",
+                "users": "Nejvíce hlasujících",
+                "points": "Nejvíce bodů",
+                "percent": "Podíl zůstatku (1–100 %)",
+                "maximum": "Limit na tip (10–250 000 bodů)",
+                "enable": "Automaticky tipovat na tomto účtu",
+                "save_error": "Nastavení tipů nelze potvrdit. Obnovte stránku a před dalším pokusem nastavení zkontrolujte."
+            },
             "priority_list_only_save_error": "Nastavení priority her se nepodařilo uložit. Zkuste to znovu.",
             "search_games": "Hledat hry...",
             "select_linked": "Vybrat propojené",
@@ -264,6 +296,11 @@
             "allow_unlinked_campaigns": "Povolit těžbu kampaní označených jako nepropojené",
             "allow_unlinked_campaigns_warning": "Varování: Toto obchází pouze kontrolu propojení účtu v TDM. Nepropojí účty ani nezaručí postup na Twitchi, vyzvednutí nebo odměny ve hře. TDM může zobrazovat odhadované minuty. Zkontrolujte inventář Twitch Drops a propojte správný herní účet, abyste získali odměny.",
             "allow_unlinked_campaigns_save_error": "Možnost těžby bez propojení účtu se nepodařilo uložit. Zkuste to znovu.",
+            "preferred_channels": "Preferované kanály",
+            "preferred_channels_help": "Zadejte až 20 přihlašovacích jmen Twitch, každé na nový řádek. Při stejné prioritě a stejných odměnách vyhrává první dostupný kanál.",
+            "preferred_channels_invalid": "Zadejte nejvýše 20 jmen Twitch. Každé smí mít až 25 znaků a obsahovat jen písmena A–Z, číslice a podtržítka.",
+            "preferred_stream_tags": "Preferované jazyky nebo štítky",
+            "preferred_stream_tags_help": "Na každý řádek zadejte kód jazyka nebo štítek, například cs, Čeština nebo MMORPG. Pořadí kanálů má přednost, pak stačí libovolná shoda.",
             "prefer_followed_channels": "Upřednostnit sledované kanály",
             "prefer_followed_channels_help": "Pokud mají živé kanály stejnou prioritu a nabízejí stejné dropy, upřednostní se kanály, které sledujete na Twitchi.",
             "prefer_followed_channels_save_error": "Možnost sledovaných kanálů se nepodařilo uložit. Zkuste to znovu.",
@@ -318,6 +355,9 @@
                 "test_connection": "Testovat připojení"
             },
             "reward_priority_title": "Typy odměn",
+            "cross_game_rewards_title": "Odměny mimo seznam těžby",
+            "cross_game_rewards_help": "Při zapnuté volbě „Pouze seznam priorit“ se tyto povolené typy těží po hrách ze seznamu. Vyloučení her a požadavky na propojení účtu stále platí.",
+            "cross_game_rewards_error": "Odměny mimo seznam se nepodařilo uložit. Zkuste to znovu.",
             "reward_priority_enable": "Upřednostnit typy odměn v tomto pořadí",
             "reward_priority_rank": "Pořadí: {type}",
             "reward_priority_not_mined": "Netěží se",

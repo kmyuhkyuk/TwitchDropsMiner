@@ -155,6 +155,9 @@ class GQLRawQuery(JsonType):
 class WebsocketTopic:
     """Represents a websocket topic subscription."""
 
+    # Keep this classification through UNLISTEN, after pool registration ends.
+    optional: bool = False
+
     def __init__(
         self,
         category: Literal["User", "Channel"],
@@ -194,6 +197,7 @@ class WebsocketTopic:
 WEBSOCKET_TOPICS: dict[str, dict[str, str]] = {
     "User": {  # Using user_id
         "Presence": "presence",  # unused
+        "Predictions": "predictions-user-v1",
         "Drops": "user-drop-events",
         "Notifications": "onsite-notifications",
         "CommunityPoints": "community-points-user-v1",
@@ -202,6 +206,8 @@ WEBSOCKET_TOPICS: dict[str, dict[str, str]] = {
         "Drops": "channel-drop-events",  # unused
         "StreamState": "video-playback-by-id",
         "StreamUpdate": "broadcast-settings-update",
+        "Raid": "raid",
+        "Predictions": "predictions-channel-v1",
         "CommunityPoints": "community-points-channel-v1",  # unused
     },
 }

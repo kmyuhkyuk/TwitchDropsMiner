@@ -10,6 +10,7 @@ from src.config import DEFAULT_LANG, LANG_PATH
 class StatusMessages(TypedDict):
     terminated: str
     watching: str
+    idle_watching: str
     mining_resumed: str
     goes_online: str
     goes_offline: str
@@ -152,6 +153,9 @@ class GUIProgress(TypedDict):
 
 class GUIChannels(TypedDict):
     name: str
+    manual_excluded: str
+    manual_watch: str
+    manual_unavailable: str
     now_watching: str
     show_preview: str
     hide_preview: str
@@ -232,6 +236,8 @@ class GUIInventory(TypedDict):
     link_account: str
     card_view: str
     list_view: str
+    group_by_game: str
+    group_campaigns: str
     no_campaigns: str
     no_matching_campaigns: str
     status: GUIInvStatus
@@ -242,6 +248,10 @@ class GUIInventory(TypedDict):
     skipped_drops: str
     ignored_keyword_reason: str
     ignored_precondition_reason: str
+    ignored_campaign_reason: str
+    ignore_campaign: str
+    unignore_campaign: str
+    ignore_campaign_error: str
     skipped_branch_reason: str
     reward_grants: str
     filters: GUIInvFilters
@@ -299,16 +309,37 @@ class GUITelegramSettings(TypedDict):
     your_user_id: str
 
 
+class GUIPredictions(TypedDict):
+    title: str
+    warning: str
+    strategy: str
+    users: str
+    points: str
+    percent: str
+    maximum: str
+    enable: str
+    save_error: str
+
+
 class GUISettings(TypedDict):
+    predictions: GUIPredictions
     reward_priority_title: str
     reward_priority_enable: str
     reward_priority_rank: str
     reward_priority_not_mined: str
     reward_priority_error: str
     reward_priority_help: str
+    cross_game_rewards_title: str
+    cross_game_rewards_help: str
+    cross_game_rewards_error: str
     allow_unlinked_campaigns: str
     allow_unlinked_campaigns_warning: str
     allow_unlinked_campaigns_save_error: str
+    preferred_channels: str
+    preferred_channels_help: str
+    preferred_channels_invalid: str
+    preferred_stream_tags: str
+    preferred_stream_tags_help: str
     prefer_followed_channels: str
     prefer_followed_channels_help: str
     prefer_followed_channels_save_error: str
@@ -340,6 +371,17 @@ class GUISettings(TypedDict):
     games_help: str
     priority_list_only: str
     priority_list_only_save_error: str
+    excluded_games: str
+    excluded_games_help: str
+    idle_channels: str
+    idle_channels_help: str
+    idle_channels_save_error: str
+    advanced: str
+    advanced_save_error: str
+    join_chat: str
+    join_chat_help: str
+    join_raids: str
+    join_raids_help: str
     search_games: str
     add_game: str
     add_game_hint: str

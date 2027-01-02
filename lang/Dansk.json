@@ -4,6 +4,7 @@
     "status": {
         "terminated": "\nProgram Afsluttet.\nLuk vinduet for at afslutte programmet.",
         "watching": "Ser på: {channel}",
+        "idle_watching": "Ser på uden drops: {channel}",
         "mining_resumed": "Mining genoptaget",
         "goes_online": "{channel} går ONLINE, skifter...",
         "goes_offline": "{channel} går OFFLINE, skifter...",
@@ -130,6 +131,9 @@
             "manual_mode_info": "Manuel tilstand: Samler"
         },
         "channels": {
+            "manual_excluded": "Se et udelukket spil én gang",
+            "manual_watch": "Se",
+            "manual_unavailable": "Kanalen er ikke tilgængelig. Tjek tidsplanen og pausestatus, og prøv igen.",
             "name": "Kanaler",
             "online": "ONLINE  ✔",
             "pending": "OFFLINE ⏳",
@@ -163,6 +167,10 @@
             "skipped_drops": "{count} sprunget over",
             "ignored_keyword_reason": "Ignoreret på grund af nøgleordet: {keyword}",
             "ignored_precondition_reason": "Ignoreret, fordi dette drop afhænger af {drop}",
+            "ignored_campaign_reason": "Ignoreret, fordi du ignorerer denne kampagne",
+            "ignore_campaign": "Ignorer kampagne",
+            "unignore_campaign": "Udvind denne kampagne",
+            "ignore_campaign_error": "Kunne ikke opdatere den ignorerede kampagne. Prøv igen.",
             "skipped_branch_reason": "Sprunget over, fordi ingen drop, der kan optjenes, afhænger af dette drop.",
             "reward_grants": "Antal gange optjent: {count}",
             "filters": {
@@ -188,7 +196,9 @@
             "add_game_error": "Kunne ikke gemme mininglisten. Prøv igen.",
             "link_account": "Tilknyt konto",
             "card_view": "Kortvisning",
-            "list_view": "Listevisning"
+            "list_view": "Listevisning",
+            "group_by_game": "Gruppér efter spil",
+            "group_campaigns": "{count} kampagner"
         },
         "settings": {
             "general": {
@@ -202,7 +212,29 @@
             "reload": "Genindlæs",
             "games_to_watch": "Miningliste",
             "games_help": "Vælg spil at se. Rækkefølgen er vigtig - træk for at ændre prioritet (top = højeste prioritet).",
-            "priority_list_only": "Kun prioritetsliste (minér kun valgte spil)",
+            "priority_list_only": "Kun prioritetsliste",
+            "excluded_games": "Udelukkede spil",
+            "excluded_games_help": "Angiv ét fuldt spilnavn pr. linje. Spillene springes automatisk over, medmindre de står på mininglisten.",
+            "idle_channels": "Visning i ledig tid",
+            "idle_channels_help": "Angiv op til 20 Twitch-kanalnavne i prioriteret rækkefølge, ét pr. linje. Lad feltet stå tomt for at slå funktionen fra. Når der ikke kan optjenes drops, prøver TDM at se den første kanal, der er live. Twitch kan tælle dig som seer og tildele dig drops selv i fravalgte spil. Dine indstillinger for automatisk afhentning gælder stadig.",
+            "idle_channels_save_error": "Kanalerne kunne ikke gemmes. Angiv op til 20 Twitch-kanalnavne, kun med bogstaver, tal og understregninger.",
+            "advanced": "Avanceret",
+            "advanced_save_error": "Indstillingen kunne ikke gemmes. Prøv igen.",
+            "join_chat": "Deltag i chatten ved visning i inaktive perioder",
+            "join_chat_help": "Dit navn kan vises på chatlisten for den kanal, du ser i inaktive perioder. TDM modtager chatbeskeder, men gemmer dem aldrig og skriver ikke i chatten.",
+            "join_raids": "Deltag i raids ved visning i inaktive perioder",
+            "join_raids_help": "Din konto deltager automatisk i raids fra den kanal, du ser i tomgang. Andre kan muligvis se, at du deltager. TDM skifter ikke til målkanalen.",
+            "predictions": {
+                "title": "Forudsigelser med kanalpoint",
+                "warning": "Vælg strategi og grænser, før du slår funktionen til. Når TDM ser en kanal i tomgang, kan den bruge dine point på kanalen. Dine forudsigelser kan være offentlige, og du kan miste dine point.",
+                "strategy": "Strategi",
+                "users": "Flest stemmer",
+                "points": "Flest point",
+                "percent": "Andel af saldoen (1–100 %)",
+                "maximum": "Maks. point pr. forudsigelse (10–250.000)",
+                "enable": "Forudsig automatisk på denne konto",
+                "save_error": "Indstillingerne for forudsigelser kunne ikke bekræftes. Genindlæs siden, og tjek dem, før du prøver igen."
+            },
             "priority_list_only_save_error": "Kunne ikke gemme indstillingen for spilprioritet. Prøv igen.",
             "search_games": "Søg spil...",
             "select_linked": "Vælg forbundne",
@@ -264,6 +296,11 @@
             "allow_unlinked_campaigns": "Tillad mining af kampagner vist som ikke forbundet",
             "allow_unlinked_campaigns_warning": "Advarsel: Dette omgår kun TDMs kontrol af kontoforbindelsen. Det forbinder ikke konti og garanterer ikke Twitch-fremskridt, afhentning eller belønninger i spillet. TDM kan vise estimerede minutter. Kontrollér Twitch Drops-inventaret, og forbind den korrekte spilkonto for at modtage belønninger.",
             "allow_unlinked_campaigns_save_error": "Kunne ikke gemme indstillingen for mining uden kontoforbindelse. Prøv igen.",
+            "preferred_channels": "Foretrukne kanaler",
+            "preferred_channels_help": "Angiv op til 20 Twitch-brugernavne, ét pr. linje. Ved samme prioritet og drops vælges den første tilgængelige kanal.",
+            "preferred_channels_invalid": "Angiv højst 20 Twitch-brugernavne på op til 25 tegn. Brug kun bogstaverne A–Z, tal og understregningstegn.",
+            "preferred_stream_tags": "Foretrukne sprog eller tags",
+            "preferred_stream_tags_help": "Angiv én sprogkode eller ét tag pr. linje, f.eks. da, Dansk eller MMORPG. Kanalrækkefølgen gælder først, derefter foretrækkes ethvert match.",
             "prefer_followed_channels": "Foretræk kanaler, jeg følger",
             "prefer_followed_channels_help": "Når livekanaler har samme prioritet og tilbyder de samme drops, foretrækkes kanaler, du følger på Twitch.",
             "prefer_followed_channels_save_error": "Kunne ikke gemme indstillingen for fulgte kanaler. Prøv igen.",
@@ -318,6 +355,9 @@
                 "test_connection": "Test forbindelse"
             },
             "reward_priority_title": "Belønningstyper",
+            "cross_game_rewards_title": "Belønninger uden for mininglisten",
+            "cross_game_rewards_help": "Når Kun prioritetsliste er slået til, mines disse aktiverede typer efter spillene på listen. Udelukkelser og krav om kontotilknytning gælder stadig.",
+            "cross_game_rewards_error": "Kunne ikke gemme belønninger uden for listen. Prøv igen.",
             "reward_priority_enable": "Foretræk belønningstyper i denne rækkefølge",
             "reward_priority_rank": "Placering af {type}",
             "reward_priority_not_mined": "Mines ikke",
